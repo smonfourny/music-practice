@@ -272,6 +272,19 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .chord .finger { fill: #fff; font: 700 10px var(--display); }
 .chord .mark { fill: #4b5e4f; font-size: 13px; }
 .chord .fret-no { fill: #4b5e4f; font: 700 11px var(--display); }
+.chord-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 0; }
+.chord-strip .chord-status { justify-content: center; }
+.learning { border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; }
+.learning .chord-strip, .learning .changes { margin: 12px 0; }
+.changes { display: grid; gap: 14px; padding: 14px 0; }
+.changes-pair { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; max-width: 460px; width: 100%; margin: 0 auto; align-items: end; }
+.changes figure { margin: 0; text-align: center; font: 800 20px var(--display); }
+.changes figcaption { font: 700 13px 'DM Sans Variable', system-ui, sans-serif; color: var(--muted); }
+.changes .now { font-size: 40px; }
+.changes .chord { max-width: none; }
+.changes .coming { opacity: .75; }
+.inline { display: flex; align-items: center; gap: 8px; margin: 0; }
+.inline select { margin: 0; width: auto; }
 .chord-strip { display: flex; gap: 14px; overflow-x: auto; }
 .chord-strip figure { margin: 0; width: 118px; flex-shrink: 0; text-align: center; }
 .chord-strip figcaption { font-size: 13px; font-weight: 700; display: grid; justify-items: center; }

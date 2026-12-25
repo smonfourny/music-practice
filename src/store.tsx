@@ -1,11 +1,11 @@
 // The signed-in user's data: loaded from the Worker, changed through it, and refreshed when the tab comes back.
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { localDate, type Category, type CustomChord, type DayPlan, type Exercise, type Log, type Piece, type Settings } from '../shared/domain'
+import { localDate, type Category, type ChordStatus, type CustomChord, type DayPlan, type Exercise, type Log, type Piece, type Settings } from '../shared/domain'
 import type { ExerciseInput, LogInput } from '../shared/schema'
 
 export type Data = {
   user: { email: string; name: string }; settings: Settings
-  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; logs: Log[]
+  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; chordStatus: Record<string, ChordStatus>; logs: Log[]
 }
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
 
@@ -127,6 +127,12 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
         const set = (on: boolean) => setData(d => ({ ...d, favorites: on ? [...new Set([...d.favorites, chord])] : d.favorites.filter(x => x !== chord) }))
         set(favorite)
         return run(async () => { try { await api('PUT', '/favorites', { chord, favorite }) } catch (e) { set(!favorite); throw e } })
+      },
+      setChordStatus: (chord: string, status: ChordStatus | null) => {
+        const set = (to: ChordStatus | null) => setData(d => { const { [chord]: _, ...rest } = d.chordStatus; return { ...d, chordStatus: to ? (d.chordStatus[chord] ? { ...d.chordStatus, [chord]: to } : { ...rest, [chord]: to }) : rest } })
+        const before = latest.current.chordStatus[chord] ?? null
+        set(status)
+        return run(async () => { try { await api('PUT', '/chord-status', { chord, status }) } catch (e) { set(before); throw e } })
       },
       signOut: () => run(async () => { await api('POST', '/auth/logout'); onSignedOut() }),
       deleteAccount: () => run(async () => { await api('DELETE', '/account'); onSignedOut() }),

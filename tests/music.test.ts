@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { chordLabel, harmonyProblems, identify, NOTES, playabilityProblems, qualities } from '../shared/chords'
+import { chordLabel, harmonyProblems, identify, nextChord, NOTES, playabilityProblems, qualities, searchChords } from '../shared/chords'
 import { applyDrill, bpmAt, clickAt, defaultConfig, drills, tapError, tapStats, tapTempo, type MetronomeConfig } from '../src/metronome'
 
 const library: Record<string, Record<string, [string, string][]>> = JSON.parse(readFileSync('public/chords.json', 'utf8'))
@@ -8,6 +8,17 @@ const frets = (code: string) => code.split('-').map(f => (f === 'x' ? -1 : Numbe
 const fingers = (code: string) => [...code].map(Number)
 
 describe('chord library', () => {
+  it('finds chords by typed name, with either spelling', () => {
+    const find = (q: string) => searchChords(library, q).map(c => chordLabel(c.root, c.suffix))
+    expect(new Set(find('G').slice(0, library.G.major.length))).toEqual(new Set(['G']))
+    for (const [typed, label] of [['bbm7', 'B♭m7'], ['A#m7', 'B♭m7'], ['db', 'C♯'], ['Cmaj', 'C'], ['b', 'B'], ['C/G', 'C/G'], [' f♯m ', 'F♯m']]) expect(find(typed)[0], typed).toBe(label)
+    expect(find('')).toContain('Am')
+    expect(find('H7')).toEqual([])
+  })
+  it('never changes to the chord that is already held', () => {
+    for (const n of [2, 3, 7]) for (const r of [0, 0.5, 0.999]) for (let c = 0; c < n; c++) expect(nextChord(n, c, () => r)).not.toBe(c)
+    expect(new Set([0, 0.4, 0.7].map(r => nextChord(4, 1, () => r)))).toEqual(new Set([2, 3, 0]))
+  })
   it('has only voicings that are correct and playable', () => {
     let n = 0
     for (const [root, types] of Object.entries(library)) for (const [suffix, list] of Object.entries(types)) for (const [f, g] of list) {

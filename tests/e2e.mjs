@@ -250,6 +250,40 @@ try {
     await page.getByRole('button', { name: 'Save voicing' }).click()
     await page.getByRole('button', { name: 'My voicings (1)' }).click(); await page.locator('.chord-card').waitFor()
   })
+  await step('chords: choose the ones being learned, and practice changes in a session', async () => {
+    await page.getByRole('button', { name: 'Choose chords to learn' }).click()
+    const dialog = page.getByRole('dialog')
+    for (const [typed, label] of [['bbm7', 'B♭m7'], ['G', 'G'], ['db', 'C♯']]) {
+      await dialog.getByLabel('Chord name').fill(typed); await dialog.getByRole('button', { name: 'Learn ' + label, exact: true }).first().click()
+    }
+    await shot(page, 'chords-choose')
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    await page.getByRole('button', { name: 'Learning (3)' }).waitFor(); await page.getByRole('button', { name: 'Learned G' }).click()
+    await page.getByRole('button', { name: 'Learned (1)' }).waitFor(); await page.getByRole('button', { name: 'Learning (2)' }).waitFor(); await shot(page, 'chords-learning')
+    await page.reload(); await page.getByRole('button', { name: 'Learning (2)' }).waitFor()
+    // With two chords, a change swaps them. The metronome brings one after the chosen number of bars.
+    const now = page.locator('.changes .now'), first = await now.innerText()
+    await page.evaluate(() => { const c = JSON.parse(localStorage['practice-room-metronome'] ?? '{}'); localStorage['practice-room-metronome'] = JSON.stringify({ ...c, bpm: 400, countInBars: 0 }) })
+    await page.reload(); await page.getByLabel('Bars for each chord').selectOption('4')
+    await page.getByRole('button', { name: 'Change in time' }).click()
+    await page.waitForTimeout(1200); assert.equal(await now.innerText(), first)
+    await page.waitForFunction(x => document.querySelector('.changes .now').textContent !== x, first, { timeout: 3000 })
+    await page.locator('.changes').getByRole('button', { name: 'Stop' }).click()
+    await page.evaluate(() => { const c = JSON.parse(localStorage['practice-room-metronome']); localStorage['practice-room-metronome'] = JSON.stringify({ ...c, bpm: 80, countInBars: 1 }) })
+    await page.evaluate(async () => {
+      const d = new Date(), startDue = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+      await fetch('/api/exercises/cc', { method: 'PUT', body: JSON.stringify({ name: 'Smooth changes', category: 'rhythm', subcategory: 'Chord transitions', mode: 'spaced', minutes: 5, startDue }) })
+    })
+    await go(page, 'today'); await page.reload(); await page.getByRole('button', { name: /Start timed session/ }).click()
+    await page.locator('.checkbox-row', { hasText: 'Smooth changes' }).waitFor()
+    for (const box of await page.locator('.checkbox-row').all()) if (!(await box.innerText()).startsWith('Smooth changes')) await box.getByRole('checkbox').uncheck()
+    await page.getByRole('button', { name: 'Start', exact: true }).click(); await page.keyboard.press('PageDown')
+    await page.getByText('Chords you are learning (2)').waitFor(); await shot(page, 'session-chords')
+    await page.getByRole('button', { name: 'Practice changes' }).click(); await page.getByRole('button', { name: 'Change now' }).click(); await shot(page, 'session-changes')
+    await page.getByRole('button', { name: /End session/ }).click(); await page.getByRole('button', { name: /rate what|now\?/ }).click()
+    await page.getByRole('button', { name: /Start timed session|Discard/ }).first().waitFor()
+    if (await page.getByRole('button', { name: 'Discard' }).count()) { await page.getByRole('button', { name: 'Discard' }).click(); await page.getByRole('button', { name: /Throw/ }).click() }
+  })
   await step('exercise page shows tempo progress and linked chords', async () => {
     const id = await page.evaluate(async () => {
       const { exercises } = await (await fetch('/api/data')).json(), e = exercises.find(x => x.name === 'Eighth-note rhythm')

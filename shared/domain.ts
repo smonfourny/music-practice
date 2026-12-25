@@ -28,6 +28,9 @@ export type Log = {
   createdAt: number
 }
 export type DayPlan = { date: string; rest?: boolean; order: string[]; added: string[]; skipped: string[] }
+export type ChordStatus = 'learning' | 'learned'
+/** Chords are practised as a set, so one that is learned leaves the set but is not forgotten. */
+export const isChordWork = (e: Pick<Exercise, 'name' | 'subcategory'>) => /chord/i.test(e.name + ' ' + e.subcategory)
 export type CustomChord = { id: string; name: string; frets: number[]; fingers: number[] }
 export type Settings = { restWeekdays: number[]; blockMinutes: number; microbreakSeconds: number; breakEveryMinutes: number; breakMinutes: number
   /** The category that comes early every day and is returned to more often. Empty for none. */

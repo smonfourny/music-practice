@@ -67,6 +67,17 @@ describe('access', () => {
   })
 })
 
+describe('chords', () => {
+  it('keeps what is being learned in the order it was chosen, and forgets what is taken off', async () => {
+    const u = await signIn(), set = (chord: string, status: string | null) => u.call('PUT', '/chord-status', { chord, status })
+    for (const c of ['z', 'a', 'm']) { expect((await set(c, 'learning')).status).toBe(200); await new Promise(r => setTimeout(r, 3)) }
+    await set('z', 'learned'); await set('m', null)
+    const { chordStatus } = (await u.call('GET', '/data')).body
+    expect(Object.entries(chordStatus)).toEqual([['z', 'learned'], ['a', 'learning']])
+    expect((await set('a', 'mastered')).status).toBe(400)
+  })
+})
+
 describe('isolation between users', () => {
   it('never shows, changes or deletes another user\'s data, even when the ids are the same', async () => {
     await a('PUT', '/pieces/p1', { name: 'A piece' })
@@ -74,11 +85,13 @@ describe('isolation between users', () => {
     await a('PUT', '/logs/l1', log({ notes: 'private' }))
     await a('PUT', '/custom-chords/c1', { name: 'A chord', frets: [-1, 3, 2, 0, 1, 0], fingers: [0, 3, 2, 0, 1, 0] })
     await a('PUT', '/favorites', { chord: 'custom_c1', favorite: true })
+    await a('PUT', '/chord-status', { chord: 'custom_c1', status: 'learning' })
     await a('PUT', '/days/2026-01-01', { rest: true })
     const before = (await a('GET', '/data')).body, logsBefore = (await a('GET', '/logs')).body
 
     const seen = (await b('GET', '/data')).body
     for (const k of ['pieces', 'exercises', 'days', 'customChords', 'favorites']) expect(seen[k], k).toEqual([])
+    expect(seen.chordStatus).toEqual({})
     expect((await b('GET', '/logs')).body.logs).toEqual([])
 
     for (const path of ['/logs/l1', '/exercises/e1', '/pieces/p1', '/custom-chords/c1']) expect((await b('DELETE', path)).status, path).toBe(404)

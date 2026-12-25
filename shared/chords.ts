@@ -113,3 +113,18 @@ export function identify(frets: number[]): string[] {
       }
   return found.sort((a, b) => a.score - b.score).slice(0, 4).map(f => f.label)
 }
+
+const plain = (s: string) => s.replace(/♯/g, '#').replace(/♭/g, 'b').replace(/[\s()]/g, '')
+const SAME: Record<string, string> = { Db: 'C#', 'D#': 'Eb', Gb: 'F#', 'G#': 'Ab', 'A#': 'Bb' }
+const COMMON = [['C', 'major'], ['G', 'major'], ['D', 'major'], ['A', 'major'], ['E', 'major'], ['A', 'minor'], ['E', 'minor'], ['D', 'minor'], ['F', 'major'], ['B', 'minor']]
+/** Finds chords by typed name: every match by its first voicing, but all voicings of an exact one. An empty query gives common chords. */
+export function searchChords(library: Record<string, Record<string, unknown[]>>, query: string, max = 12): { root: string; suffix: string; index: number }[] {
+  const typed = plain(query)
+  if (!typed) return COMMON.filter(([r, s]) => library[r]?.[s]?.length).map(([root, suffix]) => ({ root, suffix, index: 0 }))
+  const name = (typed[0].toUpperCase() + typed.slice(1)).replace(/^([A-G][#b])/, r => SAME[r] ?? r).replace(/maj$/, '')
+  const found = Object.entries(library).flatMap(([root, types]) => Object.keys(types).map(suffix => ({ root, suffix, label: plain(chordLabel(root, suffix)) })))
+    .filter(c => c.label.startsWith(name)).sort((a, b) => a.label.length - b.label.length)
+  return found.flatMap(({ root, suffix, label }) => (label === name ? library[root][suffix].map((_, index) => ({ root, suffix, index })) : [{ root, suffix, index: 0 }])).slice(0, max)
+}
+/** The next chord to change to: any but the one that is held now. */
+export const nextChord = (count: number, current: number, random: () => number = Math.random) => (count < 2 ? 0 : (current + 1 + Math.floor(random() * (count - 1))) % count)

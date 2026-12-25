@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Flag, Pause, Play, Plus, SkipForward, X } from 'lucide-react'
 import { agenda, buildSession, canVary, DEFAULT_MINUTES, drillDone, drillMark, drillNote, hardPart, inRotation, localDate, newDrill, plusDays, ratings, SERIAL_GOAL, serialMark, serialNext, variations, type Block, type Drill, type Rating } from '../shared/domain'
-import { ChordStrip } from './chords'
+import { ChordStrip, LearningChords } from './chords'
 import { metronome } from './metronome'
 import { MiniMetronome } from './metronome-view'
 import { go, useStore, useToday } from './store'
@@ -188,7 +188,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
     : s.drill && work ? <Panel><DrillView name={work.name} drill={s.drill} onChange={setDrill} onDone={endDrill} />
       <div className="session-tools"><p className="hint center">{remaining > 0 ? `${clock(remaining)} left for this exercise` : 'The time is up. Finish the drill, then the session goes on.'}</p>
         <div className="actions center"><button className="secondary" onClick={toggle}>{s.since ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}</button><button className="subtle flush" onClick={endDrill}>Stop the drill</button></div>
-        <ChordStrip refs={work.chords} /><MiniMetronome bpm={work.bpm} /></div></Panel>
+        <ChordStrip refs={work.chords} /><LearningChords exercise={work} /><MiniMetronome bpm={work.bpm} /></div></Panel>
     : <Panel>
       <div className={block.kind === 'break' ? 'session-main break-screen' : 'session-main'}>
         {block.kind === 'break' ? <><div className="eyebrow">{block.long ? 'Break' : 'Short pause'}</div><h1>{block.long ? 'Put the guitar down' : 'Let go for a moment'}</h1>
@@ -206,6 +206,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
         {asksFirst && <><RatingPicker label="Play it once, cold. How was that first try?" value={s.first[work.id]} onChange={rate} /><p className="hint hide-small">Or press 1 to 4. You can also fill it in at the end.</p></>}
         {canVary(work) && <p className="hint"><strong>Vary it:</strong> {variations[(s.index + work.name.length) % variations.length]}</p>}
         <ChordStrip refs={work.chords} />
+        <LearningChords key={work.id} exercise={work} />
         <div className="drill"><div><strong>Drill a hard spot</strong><p>Count the tries until it is right, then lock it in with correct ones in a row.</p></div><button className="secondary small" onClick={() => setDrill(newDrill)}>Start drill</button></div>
         <Microbreaks key={s.index} />
         <MiniMetronome bpm={work.bpm} />

@@ -51,16 +51,17 @@ const data = new Hono<AppEnv>()
   .get('/data', async c => {
     const db = c.env.DB, user = c.get('user')
     const of = (table: string) => db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).bind(user.id)
-    const [categories, pieces, exercises, days, chords, favorites] = await db.batch<Row>([
+    const [categories, pieces, exercises, days, chords, favorites, statuses] = await db.batch<Row>([
       of('categories'), of('pieces'), of('exercises'),
       db.prepare('SELECT * FROM day_plans WHERE user_id = ? AND date >= ?').bind(user.id, localDate(new Date(Date.now() - 400 * 86_400_000))),
-      of('custom_chords'), of('favorite_chords'),
+      of('custom_chords'), of('favorite_chords'), db.prepare('SELECT chord, status FROM chord_status WHERE user_id = ? ORDER BY added_at, chord').bind(user.id),
     ])
     return c.json({
       user: { email: user.email, name: user.name }, settings: settingsOf(user),
       categories: categories.results.map(toCategory).sort((a, b) => a.position - b.position),
       pieces: pieces.results.map(toPiece), exercises: exercises.results.map(toExercise), days: days.results.map(toDay),
       customChords: chords.results.map(toChord), favorites: favorites.results.map(r => String(r.chord)),
+      chordStatus: Object.fromEntries(statuses.results.map(r => [r.chord, r.status])),
     })
   })
   .get('/logs', async c => {
@@ -163,6 +164,12 @@ const data = new Hono<AppEnv>()
     const v = await body(c.req, z.object({ chord: chordRef, favorite: z.boolean() }))
     await c.env.DB.prepare(v.favorite ? 'INSERT OR IGNORE INTO favorite_chords (user_id, chord) VALUES (?, ?)' : 'DELETE FROM favorite_chords WHERE user_id = ? AND chord = ?')
       .bind(c.get('user').id, v.chord).run()
+    return c.json(v)
+  })
+  .put('/chord-status', async c => {
+    const v = await body(c.req, z.object({ chord: chordRef, status: z.enum(['learning', 'learned']).nullable() })), db = c.env.DB, user = c.get('user').id
+    await (v.status ? db.prepare('INSERT INTO chord_status (user_id, chord, status, added_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET status = excluded.status').bind(user, v.chord, v.status, Date.now())
+      : db.prepare('DELETE FROM chord_status WHERE user_id = ? AND chord = ?').bind(user, v.chord)).run()
     return c.json(v)
   })
   // A piece, category or exercise that has history is protected by its foreign keys: see the 409 below.
