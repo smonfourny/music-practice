@@ -1,0 +1,173 @@
+// The signed-in user's data: loaded from the Worker, changed through it, and refreshed when the tab comes back.
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { localDate, type Category, type CustomChord, type DayPlan, type Exercise, type Log, type Piece, type Settings } from '../shared/domain'
+import type { ExerciseInput, LogInput } from '../shared/schema'
+
+export type Data = {
+  user: { email: string; name: string }; settings: Settings
+  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; logs: Log[]
+}
+export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
+
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch('/api' + path, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) })
+  } catch { throw new ApiError('No connection. Nothing was saved. Try again when you are online.', 0) }
+  const out = await res.json().catch(() => null)
+  if (!res.ok || out === null) throw new ApiError(out?.error ?? 'The server did not answer properly. Try again.', res.status)
+  return out
+}
+
+async function loadAll(): Promise<Data> {
+  const logs: Log[] = []
+  const [data] = await Promise.all([
+    api<Omit<Data, 'logs'>>('GET', '/data'),
+    (async () => {
+      for (let after: string | null = ''; after !== null;) {
+        const page: { logs: Log[]; next: string | null } = await api('GET', '/logs?after=' + after)
+        logs.push(...page.logs); after = page.next
+      }
+    })(),
+  ])
+  return { ...data, logs: sortLogs(logs) }
+}
+const sortLogs = (logs: Log[]) => logs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+const upsert = <T extends { id: string }>(list: T[], item: T) => (list.some(x => x.id === item.id) ? list.map(x => (x.id === item.id ? item : x)) : [...list, item])
+export const newId = () => crypto.randomUUID()
+
+type Kind = 'categories' | 'pieces' | 'custom-chords'
+const field = { categories: 'categories', pieces: 'pieces', exercises: 'exercises', 'custom-chords': 'customChords' } as const
+export type Toast = { text: string; error?: boolean }
+
+function useStoreValue(initial: Data, onSignedOut: () => void) {
+  const [data, setData] = useState(initial)
+  const [toast, setToast] = useState<Toast | null>(null)
+  const latest = useRef(data)
+  latest.current = data
+  const changes = useRef(0), loadedAt = useRef(Date.now())
+
+  /** Runs a change. Reports failure in a toast and returns undefined, so that a form can stay open with its text. */
+  const run = useCallback(async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
+    changes.current++
+    try { return await work() } catch (e) {
+      if (e instanceof ApiError && e.status === 401) onSignedOut()
+      else setToast({ text: e instanceof Error ? e.message : 'Something went wrong', error: true })
+    }
+  }, [onSignedOut])
+
+  const refresh = useCallback(async () => {
+    const before = changes.current
+    try {
+      const fresh = await loadAll()
+      // Something was saved while this was loading, so what came back may be older than what is on screen.
+      if (before === changes.current) { setData(fresh); loadedAt.current = Date.now() }
+    } catch (e) { if (e instanceof ApiError && e.status === 401) onSignedOut() }
+  }, [onSignedOut])
+  useEffect(() => {
+    const check = () => { if (!document.hidden && Date.now() - loadedAt.current > 30_000) void refresh() }
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    return () => { document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check) }
+  }, [refresh])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), toast.error ? 8000 : 4000)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  const actions = useMemo(() => {
+    const mergeExercises = (d: Data, changed: Exercise[]) => ({ ...d, exercises: changed.reduce(upsert, d.exercises) })
+    const day = (date: string): DayPlan => latest.current.days.find(p => p.date === date) ?? { date, order: [], added: [], skipped: [] }
+    return {
+      say: (text: string) => setToast({ text }), dismiss: () => setToast(null), refresh,
+      save: (kind: Kind, id: string, value: object) => run(async () => {
+        const saved = await api<{ id: string }>('PUT', `/${kind}/${id}`, value)
+        setData(d => ({ ...d, [field[kind]]: upsert(d[field[kind]] as { id: string }[], saved) }))
+        return saved
+      }),
+      remove: (kind: Kind | 'exercises', id: string) => run(async () => {
+        await api('DELETE', `/${kind}/${id}`)
+        setData(d => ({ ...d, [field[kind]]: (d[field[kind]] as { id: string }[]).filter(x => x.id !== id) }))
+        return true
+      }),
+      saveExercise: (id: string, value: ExerciseInput) => run(async () => {
+        const saved = await api<Exercise>('PUT', `/exercises/${id}`, value)
+        setData(d => mergeExercises(d, [saved]))
+        return saved
+      }),
+      reschedule: (id: string, due: string, step?: number) => run(async () => {
+        const saved = await api<Exercise>('POST', `/exercises/${id}/schedule`, { due, step })
+        setData(d => mergeExercises(d, [saved]))
+        return saved
+      }),
+      saveLog: (id: string, value: LogInput) => run(async () => {
+        const r = await api<{ log: Log; exercises: Exercise[] }>('PUT', `/logs/${id}`, value)
+        setData(d => mergeExercises({ ...d, logs: sortLogs(upsert(d.logs, r.log)) }, r.exercises))
+        return r.log
+      }),
+      deleteLog: (id: string) => run(async () => {
+        const r = await api<{ exercises: Exercise[] }>('DELETE', `/logs/${id}`)
+        setData(d => mergeExercises({ ...d, logs: d.logs.filter(l => l.id !== id) }, r.exercises))
+        return true
+      }),
+      planDay: (date: string, change: Partial<DayPlan>) => {
+        const before = day(date), plan = { ...before, ...change }
+        const put = (p: DayPlan) => {
+          const next = { ...latest.current, days: [...latest.current.days.filter(x => x.date !== date), p] }
+          latest.current = next; setData(next)
+        }
+        put(plan)
+        return run(async () => {
+          try { await api('PUT', '/days/' + date, { rest: plan.rest, order: plan.order, added: plan.added, skipped: plan.skipped }) } catch (e) { put(before); throw e }
+        })
+      },
+      saveSettings: (settings: Settings) => run(async () => { await api('PUT', '/settings', settings); setData(d => ({ ...d, settings })); return true }),
+      favorite: (chord: string, favorite: boolean) => {
+        const set = (on: boolean) => setData(d => ({ ...d, favorites: on ? [...new Set([...d.favorites, chord])] : d.favorites.filter(x => x !== chord) }))
+        set(favorite)
+        return run(async () => { try { await api('PUT', '/favorites', { chord, favorite }) } catch (e) { set(!favorite); throw e } })
+      },
+      signOut: () => run(async () => { await api('POST', '/auth/logout'); onSignedOut() }),
+      deleteAccount: () => run(async () => { await api('DELETE', '/account'); onSignedOut() }),
+    }
+  }, [run, refresh, onSignedOut])
+  return { data, toast, ...actions }
+}
+
+type Store = ReturnType<typeof useStoreValue>
+const StoreContext = createContext<Store | null>(null)
+export function StoreProvider({ initial, onSignedOut, children }: { initial: Data; onSignedOut: () => void; children: ReactNode }) {
+  return <StoreContext value={useStoreValue(initial, onSignedOut)}>{children}</StoreContext>
+}
+export function useStore() {
+  const s = use(StoreContext)
+  if (!s) throw new Error('useStore needs a StoreProvider')
+  return s
+}
+export { loadAll }
+
+/** Today's date, which also changes when the page stays open past midnight. */
+export function useToday() {
+  const [today, setToday] = useState(localDate)
+  useEffect(() => {
+    const t = setInterval(() => setToday(localDate()), 20_000)
+    return () => clearInterval(t)
+  }, [])
+  return today
+}
+
+export function useRoute() {
+  const read = () => location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
+  const [route, setRoute] = useState(read)
+  useEffect(() => {
+    const on = () => { setRoute(read()); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  return route
+}
+export const go = (path: string) => { location.hash = '#/' + path }
+/** An exercise as the API wants it, for changing one field. */
+export const exerciseInput = ({ id: _, schedule: _s, ...e }: Exercise): ExerciseInput => e
+export const logInput = ({ id: _, createdAt: _c, ...l }: Log): LogInput => l

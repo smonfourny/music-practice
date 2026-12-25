@@ -1,17 +1,18 @@
 # Practice Room — product requirements
 
 ## Core
-- Responsive desktop/mobile website; English interface for now, original French subcategory labels retained.
+- Responsive desktop/mobile website; English interface. Sandrine's French subcategory labels are translated into English.
 - Google sign-in; any Google user, private data scoped server-side to identity. No public practice logs.
-- Cloudflare Workers + D1, React/TypeScript/Vite. Hono/Drizzle and established OAuth/session library to be validated against free Worker CPU limit. GitHub deployments. No paid services unless explicitly approved.
+- Cloudflare Workers + D1, React/TypeScript/Vite. Hono for routing and Arctic for OAuth; plain D1 queries instead of Drizzle, to keep CPU time low. GitHub deployments. No paid services unless explicitly approved.
 - Exercise library: customizable categories/subcategories, archive with preserved history; optional tempo, objective, duration, strategy and schedule.
-- Repertoire: add pieces independently, add separately scheduled passages, log whole pieces or unspecified sections, optional resource links.
+- Rhythm is the main focus: it comes early every day, with a daily pulse drill. The focus category is a setting.
+- Repertoire: suspend and resume pieces that are not being practised; add pieces independently, add separately scheduled passages, log whole pieces or unspecified sections, optional resource links.
 - Free-text ad hoc logs never require creation of a library item. Historical dates, category, duration, working BPM, notes; opt-in schedule effects.
 - Today: all due exercises, optional guided interleaved blocks, breaks, quick completion, manual reordering, pause/resume. Intentional rest is not missed practice.
 - Calendar: historical and upcoming, category filters, drill into dates; progress per exercise with actual and target tempo.
 - Metronome: browser-side audio, accent, subdivision, tap tempo, sparse/random clicks, count-in and timing; no server requests per click.
-- Chords: licensed static data (candidate tombatossals/chords-db MIT), render own diagrams, voicings/favorites/custom voicings/links to exercises. Verify upstream license and data provenance before importing.
-- Online-only account synchronization; local storage in checkpoint 1 is an explicitly temporary demo, not production auth.
+- Chords: licensed static data (tombatossals/chords-db, MIT, verified), render own diagrams, voicings/favorites/custom voicings/links to exercises. Every voicing is checked for right notes and playability.
+- Online-only account synchronization.
 
 ## Learning design
 Molly Gebrian, Learn Faster, Perform Better (Oxford University Press, 2024), chapters 4–8 and 14–16; author-provided Appendix A: https://static1.squarespace.com/static/62d41f4e5352371c9d792542/t/66aa5bfa8bbdee7b22dd1dc4/1722440698583/Gebrian%2BAppendix%2BA.pdf
@@ -22,9 +23,6 @@ Molly Gebrian, Learn Faster, Perform Better (Oxford University Press, 2024), cha
 - Pulse exercises: quiet/muted clicks, off-beats and downbeats; physical movement.
 - Assessed practice advances once per local day; missing days reschedule from actual practice. Ad hoc logs never alter scheduling unless selected.
 
-## Checkpoints
-1. Local interactive prototype + domain tests, document behavior and preview. No production authentication or deployment.
-2. Real Worker API, D1 migrations, Google OAuth, ownership/validation tests, sync. No accidental production deploy.
-3. Guided session engine, metronome, chord library, calendar/progress depth, accessibility/mobile QA.
-4. Cloudflare free-plan deployment, developer README and account setup, security/usage checks.
-5. Optional future AI coach: off by default, owner-only or per-account quotas, server-side API keys, bounded requests, provider adapter, cost ledger and global hard limit. Start with deterministic stats and opt-in cached weekly reports. No AI calls at present.
+## Status
+Checkpoints 1 to 4 (prototype, backend, practice tools, deployment) are built. What is left:
+- Optional AI coach: off by default, owner-only or per-account quotas, server-side API keys, bounded requests, provider adapter, cost ledger and global hard limit. Start with deterministic stats and opt-in cached weekly reports. No AI calls at present.

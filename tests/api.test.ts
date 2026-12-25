@@ -1,0 +1,240 @@
+// Runs the real Worker code against a real local D1 database (workerd's SQLite) with the real migrations.
+import { readdirSync, readFileSync } from 'node:fs'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getPlatformProxy } from 'wrangler'
+import type { ExerciseInput, LogInput } from '../shared/schema'
+import { createSession, upsertUser } from '../worker/auth'
+import app from '../worker/index'
+
+const origin = 'https://practice.test'
+let proxy: Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>>, db: D1Database, env: any
+
+beforeAll(async () => {
+  proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false })
+  db = proxy.env.DB
+  env = { DB: db, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret' }
+  const sql = readdirSync('migrations').sort().map(f => readFileSync('migrations/' + f, 'utf8')).join('\n').replace(/--.*$/gm, '')
+  await db.batch(sql.split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)))
+}, 30_000)
+afterAll(() => proxy?.dispose())
+
+type Client = (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: any }>
+const client = (token?: string): Client => async (method, path, body, headers = {}) => {
+  const res = await app.request(origin + '/api' + path, {
+    method, body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { origin, ...(token && { cookie: '__Host-session=' + token }), ...headers },
+  }, env)
+  return { status: res.status, body: await res.json() }
+}
+let n = 0
+async function signIn() {
+  const id = await upsertUser(db, { sub: 'google-' + ++n, email: `u${n}@example.com`, name: 'User ' + n })
+  return { id, call: client(await createSession(db, id)) }
+}
+const exercise = (over: Partial<ExerciseInput> = {}): ExerciseInput => ({ name: 'Scale', category: 'scales', mode: 'spaced', startDue: '2026-01-01', ...over })
+const log = (over: Partial<LogInput> = {}): LogInput => ({ name: 'Scale', date: '2026-01-01', exerciseId: 'e1', affectsSchedule: true, rating: 'solid', ...over })
+
+let a: Client, b: Client
+beforeEach(async () => { a = (await signIn()).call; b = (await signIn()).call })
+
+describe('access', () => {
+  it('refuses every data route without a session, or with an invalid one', async () => {
+    for (const call of [client(), client('0'.repeat(64))])
+      for (const [method, path] of [['GET', '/data'], ['GET', '/logs'], ['PUT', '/exercises/e1'], ['PUT', '/settings'], ['DELETE', '/logs/x'], ['DELETE', '/account']])
+        expect((await call(method, path, method === 'PUT' ? {} : undefined)).status, method + path).toBe(401)
+  })
+  it('refuses an expired session', async () => {
+    const id = await upsertUser(db, { sub: 'old' }), token = await createSession(db, id)
+    await db.prepare('UPDATE sessions SET expires_at = 1 WHERE user_id = ?').bind(id).run()
+    expect((await client(token)('GET', '/data')).status).toBe(401)
+  })
+  it('refuses writes from another site', async () => {
+    expect((await a('PUT', '/exercises/e1', exercise(), { origin: 'https://evil.test' })).status).toBe(403)
+    expect((await a('POST', '/auth/logout', undefined, { origin: 'https://evil.test' })).status).toBe(403)
+  })
+  it('ends the session on the server at sign-out', async () => {
+    await a('POST', '/auth/logout')
+    expect((await a('GET', '/data')).status).toBe(401)
+  })
+  it('stores only a hash of the session token', async () => {
+    const token = await createSession(db, (await signIn()).id)
+    expect(await db.prepare('SELECT 1 FROM sessions WHERE token_hash = ?').bind(token).first()).toBeNull()
+  })
+  it('limits how much one account can write in a day', async () => {
+    const u = await signIn()
+    await db.prepare('INSERT INTO usage VALUES (?, ?, 3000)').bind(u.id, new Date().toISOString().slice(0, 10)).run()
+    expect((await u.call('PUT', '/exercises/e1', exercise())).status).toBe(429)
+  })
+})
+
+describe('isolation between users', () => {
+  it('never shows, changes or deletes another user\'s data, even when the ids are the same', async () => {
+    await a('PUT', '/pieces/p1', { name: 'A piece' })
+    await a('PUT', '/exercises/e1', exercise({ name: 'A secret', pieceId: 'p1' }))
+    await a('PUT', '/logs/l1', log({ notes: 'private' }))
+    await a('PUT', '/custom-chords/c1', { name: 'A chord', frets: [-1, 3, 2, 0, 1, 0], fingers: [0, 3, 2, 0, 1, 0] })
+    await a('PUT', '/favorites', { chord: 'custom_c1', favorite: true })
+    await a('PUT', '/days/2026-01-01', { rest: true })
+    const before = (await a('GET', '/data')).body, logsBefore = (await a('GET', '/logs')).body
+
+    const seen = (await b('GET', '/data')).body
+    for (const k of ['pieces', 'exercises', 'days', 'customChords', 'favorites']) expect(seen[k], k).toEqual([])
+    expect((await b('GET', '/logs')).body.logs).toEqual([])
+
+    for (const path of ['/logs/l1', '/exercises/e1', '/pieces/p1', '/custom-chords/c1']) expect((await b('DELETE', path)).status, path).toBe(404)
+    expect((await b('POST', '/exercises/e1/schedule', { due: '2030-01-01' })).status).toBe(404)
+    await b('PUT', '/exercises/e1', exercise({ name: 'B version' }))
+    await b('PUT', '/logs/l1', log({ notes: 'B notes', rating: 'struggled' }))
+    await b('DELETE', '/account')
+
+    expect((await a('GET', '/data')).body).toEqual(before)
+    expect((await a('GET', '/logs')).body).toEqual(logsBefore)
+  })
+  it('refuses references to another user\'s rows', async () => {
+    await a('PUT', '/pieces/pa', { name: 'A piece' })
+    await a('PUT', '/exercises/ea', exercise())
+    expect((await b('PUT', '/exercises/x', exercise({ pieceId: 'pa' }))).status).toBe(422)
+    expect((await b('PUT', '/logs/x', log({ exerciseId: 'ea' }))).status).toBe(422)
+    expect((await b('PUT', '/logs/x', log({ exerciseId: undefined, pieceId: 'pa' }))).status).toBe(422)
+  })
+})
+
+describe('practice data', () => {
+  const schedule = async () => (await a('GET', '/data')).body.exercises[0].schedule
+  beforeEach(async () => { await a('PUT', '/exercises/e1', exercise({ bpm: 60 })) })
+
+  it('starts an account with the default categories', async () => {
+    const { categories } = (await a('GET', '/data')).body
+    expect(categories).toHaveLength(6)
+    expect(categories[2].subcategories).toContain('Sixteenth-note rhythms')
+  })
+  it('advances the schedule from practice, and takes it back when the log is deleted', async () => {
+    const r = await a('PUT', '/logs/l1', log())
+    expect(r.body.exercises[0].schedule).toEqual({ step: 1, due: '2026-01-02', lastPractice: '2026-01-01' })
+    await a('DELETE', '/logs/l1')
+    expect(await schedule()).toEqual({ step: 0, due: '2026-01-01' })
+  })
+  it('advances once a day, even when logs arrive together', async () => {
+    await Promise.all(['l1', 'l2', 'l3'].map(id => a('PUT', '/logs/' + id, log())))
+    expect((await schedule()).step).toBe(1)
+  })
+  it('gives the same schedule when history is entered out of order or saved twice', async () => {
+    for (const [id, date] of [['l3', '2026-01-03'], ['l1', '2026-01-01'], ['l2', '2026-01-02'], ['l2', '2026-01-02']]) await a('PUT', '/logs/' + id, log({ date }))
+    expect(await schedule()).toEqual({ step: 3, due: '2026-01-05', lastPractice: '2026-01-03' })
+  })
+  it('moves the schedule effect when a log is corrected to another exercise', async () => {
+    await a('PUT', '/exercises/e2', exercise({ name: 'Other' }))
+    await a('PUT', '/logs/l1', log())
+    const r = await a('PUT', '/logs/l1', log({ exerciseId: 'e2' }))
+    expect(Object.fromEntries(r.body.exercises.map((e: any) => [e.id, e.schedule.step]))).toEqual({ e1: 0, e2: 1 })
+  })
+  it('leaves the schedule alone unless the log opts in', async () => {
+    await a('PUT', '/logs/l1', log({ affectsSchedule: undefined }))
+    await a('PUT', '/logs/l2', { name: 'Just noodling', date: '2026-01-01', minutes: 10 })
+    expect(await schedule()).toEqual({ step: 0, due: '2026-01-01' })
+  })
+  it('keeps a manual reschedule, and does not lose the schedule when the exercise is edited', async () => {
+    await a('PUT', '/logs/l1', log())
+    await a('POST', '/exercises/e1/schedule', { due: '2026-03-01' })
+    await a('PUT', '/exercises/e1', exercise({ name: 'Renamed' }))
+    await a('PUT', '/logs/l1', log({ notes: 'edited' }))
+    expect(await schedule()).toEqual({ step: 1, due: '2026-03-01', lastPractice: '2026-01-01' })
+    await a('PUT', '/logs/l2', log({ date: '2026-03-01' }))
+    expect(await schedule()).toEqual({ step: 2, due: '2026-03-02', lastPractice: '2026-03-01' })
+  })
+  it('takes the working tempo from the latest practice only', async () => {
+    await a('PUT', '/logs/l2', log({ date: '2026-01-05', bpm: 90 }))
+    await a('PUT', '/logs/l1', log({ date: '2026-01-01', bpm: 50 }))
+    expect((await a('GET', '/data')).body.exercises[0].bpm).toBe(90)
+  })
+  it('suspends and resumes a piece', async () => {
+    await a('PUT', '/pieces/p1', { name: 'Blue Bossa', suspendedOn: '2026-01-05' })
+    expect((await a('GET', '/data')).body.pieces[0].suspendedOn).toBe('2026-01-05')
+    await a('PUT', '/pieces/p1', { name: 'Blue Bossa' })
+    expect((await a('GET', '/data')).body.pieces[0]).not.toHaveProperty('suspendedOn')
+  })
+  it('protects history: an exercise with logs can be archived but not deleted', async () => {
+    await a('PUT', '/logs/l1', log())
+    expect((await a('DELETE', '/exercises/e1')).status).toBe(409)
+    expect((await a('DELETE', '/categories/scales')).status).toBe(409)
+    await a('PUT', '/exercises/e1', exercise({ archived: true }))
+    expect((await a('GET', '/logs')).body.logs).toHaveLength(1)
+    expect((await a('DELETE', '/categories/reading')).status).toBe(200)
+  })
+  it('pages through a long history without losing or repeating entries', async () => {
+    const u = await signIn()
+    const insert = db.prepare("INSERT INTO logs VALUES (?, ?, NULL, NULL, NULL, 'x', '', '2026-01-01', 1, NULL, NULL, NULL, 0, '', '', '', '', '', 1)")
+    await db.batch(Array.from({ length: 1203 }, (_, i) => insert.bind(u.id, 'log' + i)))
+    const seen = new Set<string>()
+    let after = '', pages = 0
+    do {
+      const { body } = await u.call('GET', '/logs?after=' + after)
+      body.logs.forEach((l: any) => seen.add(l.id)); after = body.next; pages++
+    } while (after)
+    expect([seen.size, pages]).toEqual([1203, 3])
+  })
+  it('deletes everything with the account', async () => {
+    const u = await signIn()
+    await u.call('PUT', '/pieces/p1', { name: 'P' })
+    await u.call('PUT', '/exercises/e1', exercise({ pieceId: 'p1' }))
+    await u.call('PUT', '/logs/l1', log({ pieceId: 'p1', category: 'scales' }))
+    expect((await u.call('DELETE', '/account')).status).toBe(200)
+    for (const t of ['categories', 'pieces', 'exercises', 'logs', 'sessions', 'usage'])
+      expect((await db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = ?`).bind(u.id).first<{ n: number }>())!.n, t).toBe(0)
+  })
+})
+
+describe('validation', () => {
+  it.each([
+    ['an impossible date', '/logs/l', log({ exerciseId: undefined, date: '2026-02-30' })],
+    ['a tempo out of range', '/logs/l', log({ bpm: 9999 })],
+    ['a script link', '/pieces/p', { name: 'x', links: [{ label: 'x', url: 'javascript:alert(1)' }] }],
+    ['an empty name', '/exercises/e', exercise({ name: '  ' })],
+    ['a chord with five strings', '/custom-chords/c', { name: 'x', frets: [0, 0, 0, 0, 0], fingers: [0, 0, 0, 0, 0] }],
+    ['a bad id', '/pieces/a%20b', { name: 'x' }],
+  ])('refuses %s', async (_, path, body) => expect((await a('PUT', path, body)).status).toBe(400))
+  it('refuses a body that is too large or is not JSON', async () => {
+    expect((await a('PUT', '/pieces/p', { name: 'x', notes: 'y'.repeat(70_000) })).status).toBe(413)
+    const res = await app.request(origin + '/api/pieces/p', { method: 'PUT', body: '{', headers: { origin, cookie: '__Host-session=' + await createSession(db, (await signIn()).id) } }, env)
+    expect(res.status).toBe(400)
+  })
+})
+
+describe('Google sign-in', () => {
+  const idToken = (over = {}) => ['{}', JSON.stringify({ iss: 'https://accounts.google.com', aud: 'client', exp: Date.now() / 1000 + 600, sub: 'g-1', email: 'g@example.com', name: 'G', ...over }), 'sig']
+    .map(p => Buffer.from(p).toString('base64url')).join('.')
+  async function flow({ claims = {}, state }: { claims?: object; state?: string } = {}) {
+    const start = await app.request(origin + '/api/auth/google', {}, env)
+    const url = new URL(start.headers.get('location')!), cookie = start.headers.get('set-cookie')!.split(';')[0]
+    const google = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'x', token_type: 'Bearer', expires_in: 60, id_token: idToken(claims) }))
+    const res = await app.request(`${origin}/api/auth/google/callback?code=abc&state=${state ?? url.searchParams.get('state')}`, { headers: { cookie } }, env)
+    const calls = google.mock.calls.length
+    google.mockRestore()
+    return { url, res, calls, session: res.headers.get('set-cookie')?.match(/__Host-session=(\w+)/)?.[1] }
+  }
+  it('sends the browser to Google with state and PKCE', async () => {
+    const { url } = await flow()
+    expect(url.origin).toBe('https://accounts.google.com')
+    expect(url.searchParams.get('redirect_uri')).toBe(origin + '/api/auth/google/callback')
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256')
+  })
+  it('creates one account per Google identity and signs it in', async () => {
+    const first = await flow(), second = await flow({ claims: { email: 'renamed@example.com' } })
+    expect(first.res.headers.get('location')).toBe('/')
+    expect(first.res.headers.get('set-cookie')).toMatch(/HttpOnly; Secure; SameSite=Lax/)
+    await client(first.session)('PUT', '/pieces/p1', { name: 'Mine' })
+    const data = (await client(second.session)('GET', '/data')).body
+    expect([data.user.email, data.pieces.length]).toEqual(['renamed@example.com', 1])
+  })
+  it.each([
+    ['a wrong state', { state: 'forged' }], ['another app\'s token', { claims: { aud: 'other' } }],
+    ['another issuer', { claims: { iss: 'https://evil.test' } }], ['an expired token', { claims: { exp: 1 } }],
+  ])('refuses %s', async (_, opts) => {
+    const { res, session } = await flow(opts)
+    expect([res.headers.get('location'), session]).toEqual(['/?auth=failed', undefined])
+  })
+  it('says so when the credentials are not configured', async () => {
+    const res = await app.request(origin + '/api/auth/google', {}, { DB: db })
+    expect(res.headers.get('location')).toBe('/?auth=unconfigured')
+  })
+})

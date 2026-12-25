@@ -1,0 +1,212 @@
+// Browser test of the built app against the real Worker and a throwaway local D1 database.
+// Needs `npm run build` first, and Playwright with Chromium on the machine. Usage: npm run test:e2e [screenshot folder]
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const { chromium, devices } = createRequire(import.meta.url)('playwright')
+const shots = process.argv[2], port = 8791, base = `http://localhost:${port}`, state = mkdtempSync(join(tmpdir(), 'practice-room-'))
+if (shots) mkdirSync(shots, { recursive: true })
+const wrangler = args => execFileSync('npx', ['wrangler', ...args], { stdio: 'pipe', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } })
+
+// Sign-in itself is covered by tests/api.test.ts. Here two people are already signed in.
+const users = ['Ada', 'Ben'].map(name => ({ name, token: randomBytes(32).toString('hex') }))
+wrangler(['d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', state])
+const seed = join(state, 'seed.sql')
+writeFileSync(seed, users.map(({ name, token }) => `
+  INSERT INTO users (id, google_sub, email, name, created_at) VALUES ('${name}', '${name}', '${name.toLowerCase()}@example.com', '${name}', 1);
+  INSERT INTO sessions VALUES ('${createHash('sha256').update(token).digest('hex')}', '${name}', 4102444800000);
+  INSERT INTO categories (user_id, id, name, color, subcategories, position) VALUES ('${name}', 'warmup', 'Warm-up', '#b77952', '["Chromatic exercises"]', 0), ('${name}', 'rhythm', 'Chords and Rhythm', '#a98b43', '["Eighth-note rhythms","Internal pulse"]', 2),
+    ('${name}', 'scales', 'Scales', '#598775', '["Major scales"]', 3), ('${name}', 'reading', 'Reading', '#507b9b', '["Notes on the fretboard"]', 1), ('${name}', 'improv', 'Improvisation', '#9275a4', '["Targeting guide tones"]', 4), ('${name}', 'repertoire', 'Repertoire', '#ca826e', '["Passages"]', 5);`).join(''))
+wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', state, '--file', seed])
+const server = spawn('npx', ['wrangler', 'dev', '--port', String(port), '--persist-to', state], { stdio: 'ignore', detached: true })
+const browser = await chromium.launch()
+const errors = []
+
+async function open(user, options = {}) {
+  const context = await browser.newContext({ timezoneId: 'America/Montreal', ...options })
+  if (user) await context.addCookies([{ name: '__Host-session', value: user.token, domain: 'localhost', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }])
+  const page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', e => errors.push(String(e)))
+  page.on('console', m => { if (m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text().slice(0, 300)) })
+  await page.goto(base)
+  return page
+}
+const shot = (page, name) => shots && page.screenshot({ path: join(shots, name + '.png'), fullPage: true })
+const go = (page, path) => page.evaluate(p => { location.hash = '#/' + p }, path)
+const step = async (name, run) => { const t = Date.now(); await run(); console.log(`✓ ${name} (${Date.now() - t} ms)`) }
+
+try {
+  for (let i = 0; ; i++) { if (await fetch(base + '/api/me').then(r => r.ok, () => false)) break; assert(i < 100, 'the server did not start'); await new Promise(r => setTimeout(r, 200)) }
+  let page
+  await step('signed-out visitors see only the sign-in page', async () => {
+    const p = await open(null)
+    await p.getByRole('link', { name: 'Sign in with Google' }).waitFor()
+    await shot(p, 'sign-in'); await p.context().close()
+  })
+  await step('starter set fills the day, rhythm first', async () => {
+    page = await open(users[0], { viewport: { width: 1280, height: 900 } })
+    await page.getByRole('button', { name: 'Use the starter set' }).click()
+    await page.getByRole('link', { name: 'Blues guide tones' }).waitFor()
+    assert.equal(await page.locator('.agenda li').count(), 6)
+    assert.equal(await page.locator('.agenda li a').first().innerText(), 'Internal pulse')
+    await shot(page, 'today')
+  })
+  await step('quick completion keeps the stage; rating it moves the schedule', async () => {
+    await page.getByRole('button', { name: 'Mark A major scale as practiced' }).click()
+    const row = page.locator('.agenda li', { hasText: 'A major scale' })
+    await row.getByRole('button', { name: 'Comfortable' }).click()
+    await row.getByText('Next session tomorrow').waitFor()
+  })
+  await step('manual order survives a reload', async () => {
+    const names = () => page.locator('.agenda li a').allInnerTexts()
+    const before = await names()
+    await page.getByRole('button', { name: `Move ${before[2]} up` }).click()
+    await page.getByText('Your order').waitFor()
+    await page.waitForLoadState('networkidle')
+    await page.reload(); await page.getByText('Your order').waitFor()
+    assert.deepEqual(await names(), [before[0], before[2], before[1], ...before.slice(3)])
+  })
+  await step('a rest day asks for nothing', async () => {
+    await page.getByRole('button', { name: 'Make today a rest day' }).click()
+    await page.getByRole('heading', { name: 'Rest day' }).waitFor()
+    await page.getByRole('button', { name: 'Practice today after all' }).click()
+    await page.getByRole('heading', { name: 'Today', exact: true }).waitFor()
+  })
+  await step('free practice can be logged for a past date', async () => {
+    await page.getByRole('button', { name: 'Log practice' }).click()
+    await page.getByLabel('What did you practice?').fill('Jazz voicings')
+    await page.getByLabel('Date', { exact: true }).fill('2026-01-15')
+    await page.getByLabel('Minutes', { exact: true }).fill('25')
+    await page.getByRole('textbox', { name: 'Notes' }).fill('Drop 2 shapes')
+    await shot(page, 'log-dialog')
+    await page.getByRole('button', { name: 'Save practice' }).click()
+    await go(page, 'calendar/2026-01-15')
+    await page.getByText('Drop 2 shapes').waitFor()
+  })
+  await step('a piece and its passage can be suspended and resumed', async () => {
+    await go(page, 'repertoire')
+    await page.getByRole('button', { name: 'Add piece' }).click()
+    await page.getByLabel('Title').fill('Blue Bossa'); await page.getByRole('button', { name: 'Save piece' }).click()
+    await page.getByRole('button', { name: 'Add passage' }).click()
+    await page.getByRole('textbox', { name: 'Name' }).fill('Blue Bossa bridge'); await page.getByLabel('Target BPM').fill('140'); await page.getByRole('button', { name: 'Save exercise' }).click()
+    await page.getByRole('link', { name: 'Blue Bossa bridge' }).waitFor()
+    await page.getByRole('button', { name: 'Suspend' }).click()
+    await page.getByText(/suspended since/).waitFor()
+    await shot(page, 'repertoire')
+    await go(page, 'today'); await page.getByRole('heading', { name: 'Today', exact: true }).waitFor()
+    assert.equal(await page.getByRole('link', { name: 'Blue Bossa bridge' }).count(), 0)
+    await go(page, 'repertoire'); await page.getByRole('button', { name: 'Resume' }).click()
+    await page.getByText('Welcome back to Blue Bossa').waitFor()
+    await go(page, 'today'); await page.getByRole('link', { name: 'Blue Bossa bridge' }).waitFor()
+  })
+  await step('guided session runs, pauses, survives a reload, and logs an assessment', async () => {
+    await page.getByRole('button', { name: 'Start guided session' }).click()
+    await shot(page, 'session-setup')
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await page.getByRole('button', { name: 'Pause' }).click()
+    await shot(page, 'session')
+    const left = await page.getByRole('timer').innerText()
+    await page.waitForTimeout(1500)
+    assert.equal(await page.getByRole('timer').innerText(), left, 'a paused timer stands still')
+    await page.reload(); await page.getByRole('button', { name: 'Resume' }).waitFor()
+    assert.equal(await page.getByRole('timer').innerText(), left)
+    for (let i = 0; i < 30 && !(await page.getByText('How did it end up?').count()); i++) await page.getByRole('button', { name: /Next block|Skip the break|^Done$/ }).click()
+    await page.getByRole('button', { name: 'Solid' }).click()
+    await page.getByLabel('What to work on next time').fill('Lighter left hand')
+    await page.getByRole('button', { name: 'Save and continue' }).click()
+    await page.getByRole('button', { name: /End session/ }).click(); await page.getByRole('button', { name: /end\?|now\?/i }).click()
+    await page.getByRole('button', { name: 'Start guided session' }).waitFor()
+    await go(page, 'progress'); await page.getByText('Lighter left hand').waitFor()
+    await shot(page, 'progress')
+  })
+  await step('metronome keeps time without calling the server', async () => {
+    await go(page, 'metronome')
+    await page.getByRole('button', { name: /Vanishing bars/ }).click()
+    await shot(page, 'metronome')
+    let requests = 0
+    page.on('request', () => requests++)
+    await page.getByRole('slider', { name: 'Tempo in BPM' }).fill('240')
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await page.getByText(/^Bar 3/).waitFor()
+    await page.getByRole('button', { name: 'Tap on each beat' }).press('Space')
+    await page.getByText(/Last tap/).waitFor()
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    assert.equal(requests, 0)
+  })
+  await step('chords: browse, favorite, link, and a custom voicing', async () => {
+    await go(page, 'chords')
+    await page.getByRole('button', { name: 'F', exact: true }).click()
+    await page.getByRole('img', { name: /^F: low E fret 1 finger 1/ }).waitFor()
+    await shot(page, 'chords')
+    await page.getByRole('button', { name: 'Favorite F' }).first().click()
+    await page.getByRole('button', { name: 'Favorites (1)' }).waitFor()
+    await page.getByRole('button', { name: 'Link to exercise' }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Eighth-note rhythm' }).click()
+    await page.getByRole('button', { name: 'Custom voicing' }).click()
+    await page.getByLabel('E string fret', { exact: true }).selectOption('3'); await page.getByText('a fretted string has no finger').waitFor()
+    await page.getByLabel('E string finger', { exact: true }).selectOption('4')
+    await page.getByRole('button', { name: /^Use/ }).click()
+    await shot(page, 'custom-chord')
+    await page.getByRole('button', { name: 'Save voicing' }).click()
+    await page.getByRole('button', { name: 'My voicings (1)' }).click(); await page.locator('.chord-card').waitFor()
+  })
+  await step('exercise page shows tempo progress and linked chords', async () => {
+    const id = await page.evaluate(async () => {
+      const { exercises } = await (await fetch('/api/data')).json(), e = exercises.find(x => x.name === 'Eighth-note rhythm')
+      const put = (path, body) => fetch(path, { method: 'PUT', body: JSON.stringify(body) }).then(r => { if (!r.ok) throw new Error(path) })
+      await put('/api/exercises/' + e.id, { ...e, targetBpm: 120 })
+      const past = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)
+      for (const [n, bpm, rating] of [[40, 60, 'struggled'], [33, 66, 'needs-work'], [21, 72, 'comfortable'], [12, 80, 'comfortable'], [3, 88, 'solid']])
+        await put('/api/logs/t' + n, { exerciseId: e.id, category: e.category, name: e.name, date: past(n), minutes: 12, bpm, rating, affectsSchedule: true })
+      return e.id
+    })
+    await page.reload(); await go(page, 'exercises/' + id)
+    await page.getByRole('img', { name: /Tempo by date/ }).waitFor()
+    await page.getByRole('button', { name: 'Play F' }).waitFor()
+    await shot(page, 'exercise')
+    for (const p of ['calendar', 'progress', 'exercises', 'settings', 'serial']) { await go(page, p); await page.locator('h1').waitFor(); await page.waitForTimeout(150); await shot(page, p) }
+  })
+  await step('losing the connection keeps the form open and says so', async () => {
+    await go(page, 'today'); await page.context().setOffline(true)
+    await page.getByRole('button', { name: 'Log practice' }).click()
+    await page.getByLabel('What did you practice?').fill('Offline')
+    await page.getByRole('button', { name: 'Save practice' }).click()
+    await page.getByText(/No connection/).waitFor()
+    assert.equal(await page.getByLabel('What did you practice?').inputValue(), 'Offline')
+    await page.context().setOffline(false)
+    await page.getByRole('button', { name: 'Save practice' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+  })
+  await step('another device sees the same data; another person sees none of it', async () => {
+    const phone = await open(users[0], devices['iPhone 13'])
+    await phone.getByRole('link', { name: 'Internal pulse' }).waitFor()
+    for (const p of ['today', 'exercises', 'repertoire', 'calendar', 'progress', 'metronome', 'chords', 'settings', 'session', 'serial']) {
+      await go(phone, p); await phone.locator('h1').waitFor(); await phone.waitForTimeout(150)
+      const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      assert(wide <= 0, `${p} is ${wide}px too wide on a phone`)
+      await shot(phone, 'phone-' + p)
+    }
+    await phone.getByRole('button', { name: 'Open menu' }).click()
+    await phone.getByRole('link', { name: 'Calendar' }).click()
+    await phone.getByRole('heading', { name: 'Calendar' }).waitFor()
+    const ben = await open(users[1])
+    await ben.getByText('Your library is empty').waitFor()
+  })
+  await step('signing out ends the session', async () => {
+    await go(page, 'settings'); await page.getByRole('button', { name: 'Sign out' }).click()
+    await page.getByRole('link', { name: 'Sign in with Google' }).waitFor()
+    await page.reload(); await page.getByRole('link', { name: 'Sign in with Google' }).waitFor()
+  })
+  assert.deepEqual(errors.filter(e => !/Failed to fetch|ERR_/.test(e)), [])
+  console.log('All browser checks passed')
+} finally {
+  await browser.close()
+  try { process.kill(-server.pid) } catch { /* It already stopped. */ }
+  rmSync(state, { recursive: true, force: true })
+}

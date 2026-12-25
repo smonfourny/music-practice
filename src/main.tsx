@@ -1,78 +1,74 @@
-import React,{useEffect,useRef,useState} from 'react'
-import {createRoot} from 'react-dom/client'
-import {ArrowLeft,ArrowRight,BookOpen,CalendarDays,Check,ChevronRight,Clock3,Guitar,House,Library,Menu,Music2,Plus,Settings2,Timer,TrendingUp,X} from 'lucide-react'
-import {advance,demo,due,id,interleave,localDate,phase,plusDays,type Data,type Exercise,type Log,type Mode,type Rating} from './domain'
+import '@fontsource-variable/dm-sans'
+import '@fontsource-variable/manrope'
 import './style.css'
+import { useCallback, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { CalendarDays, Guitar, Grid3x3, House, Library, Menu, Music2, Plus, Settings2, Square, Timer, TrendingUp, X } from 'lucide-react'
+import { CalendarPage } from './calendar'
+import { ChordsPage } from './chords'
+import { LogDialog } from './forms'
+import { ExercisePage, ExercisesPage, RepertoirePage } from './library'
+import { metronome, useMetronome } from './metronome'
+import { MetronomePage } from './metronome-view'
+import { ProgressPage } from './progress'
+import { clearSession, SerialPage, SessionPage } from './session'
+import { SettingsPage } from './settings'
+import { api, ApiError, loadAll, StoreProvider, useRoute, useStore, type Data } from './store'
+import { Today } from './today'
 
-const ratings:Rating[]=['struggled','needs-work','comfortable','solid']
-const labels:Record<Rating,string>={'struggled':'Struggled','needs-work':'Needs work','comfortable':'Comfortable','solid':'Solid'}
-const key='practice-room-local-v1'
-type Page='Today'|'Exercises'|'Repertoire'|'Calendar'|'Progress'|'Settings'
-const nav=[{name:'Today',icon:House},{name:'Exercises',icon:Library},{name:'Repertoire',icon:Music2},{name:'Calendar',icon:CalendarDays},{name:'Progress',icon:TrendingUp},{name:'Settings',icon:Settings2}] as const
-function init():Data{try{const x=localStorage.getItem(key);if(x)return JSON.parse(x)}catch{}return demo()}
-function App(){
- const [data,setData]=useState(init),[page,setPage]=useState<Page>('Today'),[modal,setModal]=useState<'log'|'exercise'|'piece'|'category'|null>(null),[edit,setEdit]=useState<Exercise|undefined>(),[pieceId,setPieceId]=useState<string|undefined>(),[selected,setSelected]=useState<string|undefined>(),[filter,setFilter]=useState(''),[date,setDate]=useState(localDate()),[metro,setMetro]=useState(false),[mobile,setMobile]=useState(false)
- const today=localDate(), todayLogs=data.logs.filter(l=>l.date===today), done=new Set(todayLogs.map(l=>l.exerciseId))
- const agenda=interleave(data.exercises.filter(e=>(due(e,today)||done.has(e.id))&&!e.archived))
- const remaining=agenda.filter(e=>!done.has(e.id))
- useEffect(()=>{localStorage.setItem(key,JSON.stringify(data))},[data])
- const category=(cid?:string)=>data.categories.find(c=>c.id===cid)
- const openLog=(e?:Exercise,p?:string)=>{setEdit(e);setPieceId(p);setModal('log')}
- const openExercise=(e?:Exercise,p?:string)=>{setEdit(e);setPieceId(p);setModal('exercise')}
- const addLog=(l:Log,update:boolean)=>{setData(d=>({...d,logs:[l,...d.logs],exercises:d.exercises.map(e=>update&&e.id===l.exerciseId&&e.mode==='spaced'?{...e,bpm:l.bpm??e.bpm,schedule:advance(e.schedule,l.date,l.rating)}:e)}));setModal(null)}
- const quick=(e:Exercise)=>addLog({id:id(),exerciseId:e.id,pieceId:e.pieceId,name:e.name,category:e.category,date:today,minutes:e.minutes,bpm:e.bpm,notes:''},true)
- const [guided,setGuided]=useState<string[]|null>(null),[guideIndex,setGuideIndex]=useState(0)
- const current=guided?data.exercises.find(e=>e.id===guided[guideIndex]):undefined
- const navigate=(p:Page)=>{setPage(p);setSelected(undefined);setFilter('');setMobile(false)}
- return <div className="app"><aside className={mobile?'sidebar open':'sidebar'}>
- <div className="brand"><span className="brandmark"><Guitar size={22}/></span><div><strong>Practice Room</strong><small>GUITAR PRACTICE</small></div></div>
- <nav>{nav.map(({name,icon:Icon})=><button key={name} className={page===name?'nav active':'nav'} onClick={()=>navigate(name)}><Icon size={19}/>{name}</button>)}</nav>
- <div className="side-bottom"><button className="nav metro" onClick={()=>setMetro(v=>!v)}><Timer size={19}/> Metronome</button><div className="demo"><span className="status-dot"/> Local prototype</div></div></aside>
- <main><header className="top"><button className="icon mobile-only" aria-label="Menu" onClick={()=>setMobile(!mobile)}><Menu/></button><span className="crumb">Practice Room <ChevronRight size={15}/> {page}</span><button className="primary" onClick={()=>openLog()}><Plus size={18}/> Log practice</button></header>
- <div className="content">
- {page==='Today'&&<><div className="headline"><div><div className="eyebrow">{new Date(today+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</div><h1>Today</h1><p>Make time for the things you're learning.</p></div><button className="secondary" disabled={!remaining.length} onClick={()=>{setGuided(remaining.map(e=>e.id));setGuideIndex(0)}}>Start guided practice <ArrowRight size={17}/></button></div>
- <div className="metrics"><div className="metric"><span className="metric-label"><Check size={17}/> Today's progress</span><strong>{agenda.length-remaining.length}<small> / {agenda.length}</small></strong><div className="bar"><div style={{width:agenda.length?((agenda.length-remaining.length)/agenda.length*100)+'%':'0%'}}/></div></div><div className="metric"><span className="metric-label"><Clock3 size={17}/> Time remaining</span><strong>{remaining.reduce((a,e)=>a+e.minutes,0)}<small> min</small></strong><span className="muted">Suggested practice time</span></div><div className="metric"><span className="metric-label"><CalendarDays size={17}/> Resting</span><strong>{data.exercises.filter(e=>e.mode==='spaced'&&e.schedule.due>today&&!done.has(e.id)&&!e.archived).length}</strong><span className="muted">Consolidating between sessions</span></div></div>
- <section className="panel"><div className="panel-head"><div><h2>Today's practice</h2><p>Suggested interleaved order</p></div><span className="tag">{remaining.length} due</span></div>{agenda.length===0?<p className="empty">You're all caught up. Add an exercise or log something spontaneous.</p>:agenda.map(e=><div className="exercise-row" key={e.id}><button className={'check '+(done.has(e.id)?'checked':'')} aria-label={'Complete '+e.name} disabled={done.has(e.id)} onClick={()=>quick(e)}>{done.has(e.id)&&<Check size={16}/>}</button><div className="grow"><button className="text-button" onClick={()=>openLog(e)}>{e.name}</button><div className="detail"><i style={{background:category(e.category)?.color}}/>{category(e.category)?.name} · {e.subcategory}</div><p className="objective">{e.objective}</p></div><div className="exercise-meta">{e.bpm&&<span className="tag">{e.bpm} BPM</span>}<span>{e.minutes} min</span><button className="icon" aria-label="Log details" onClick={()=>openLog(e)}><ChevronRight size={18}/></button></div></div>)}</section>
- <section className="panel"><div className="panel-head"><h2>Resting material</h2><span className="muted">Intentional spacing</span></div>{data.exercises.filter(e=>e.mode==='spaced'&&e.schedule.due>today&&!done.has(e.id)&&!e.archived).map(e=><div className="simple-row" key={e.id}><div><strong>{e.name}</strong><p>{phase(e.schedule.step)}</p></div><span className="tag">Due {e.schedule.due}</span></div>)}</section></>}
- {page==='Exercises'&&<><div className="headline"><div><h1>Exercise library</h1><p>Build a collection of skills to return to over time.</p></div><button className="primary" onClick={()=>openExercise()}><Plus size={18}/> Add exercise</button></div><div className="filters"><input placeholder="Search exercises" value={filter} onChange={e=>setFilter(e.target.value)}/></div>{data.categories.map(c=><section key={c.id} className="panel"><div className="panel-head"><h2><i className="color-dot" style={{background:c.color}}/>{c.name}</h2></div>{data.exercises.filter(e=>e.category===c.id&&!e.archived&&e.name.toLowerCase().includes(filter.toLowerCase())).map(e=><div className="simple-row" key={e.id}><div className="grow"><button className="text-button" onClick={()=>openExercise(e)}>{e.name}</button><p>{e.subcategory} · {e.mode==='spaced'?phase(e.schedule.step):e.mode} · {e.minutes} min</p></div><button className="secondary small" onClick={()=>openLog(e)}>Practice</button><button className="icon" aria-label="Edit exercise" onClick={()=>openExercise(e)}><Settings2 size={17}/></button></div>)}<button className="subtle" onClick={()=>openExercise({id:id(),name:'',category:c.id,subcategory:c.subcategories[0],objective:'',minutes:5,mode:'spaced',schedule:{step:0,due:today}})}><Plus size={16}/> New exercise</button></section>)}</>}
- {page==='Repertoire'&&<><div className="headline"><div><h1>Repertoire</h1><p>Keep pieces and independent passages in one place.</p></div><button className="primary" onClick={()=>setModal('piece')}><Plus size={18}/> Add piece</button></div>{data.pieces.map(p=><section className="panel" key={p.id}><div className="panel-head"><div><h2>{p.name}</h2><p>{p.artist||p.notes}</p></div><button className="secondary small" onClick={()=>openLog(undefined,p.id)}>Log whole piece</button></div>{data.exercises.filter(e=>e.pieceId===p.id&&!e.archived).map(e=><div className="simple-row" key={e.id}><div><button className="text-button" onClick={()=>openExercise(e)}>{e.name}</button><p>{e.objective}</p></div><span className="tag">Due {e.schedule.due}</span></div>)}<button className="subtle" onClick={()=>openExercise(undefined,p.id)}><Plus size={16}/> Add passage</button></section>)}</>}
- {page==='Calendar'&&<><div className="headline"><div><h1>Calendar</h1><p>See the practice you've done, and what's coming up.</p></div></div><Calendar data={data} date={date} setDate={setDate} selected={selected} setSelected={setSelected}/><section className="panel"><div className="panel-head"><h2>{selected||today} · Practice log</h2></div>{data.logs.filter(l=>l.date===(selected||today)).map(l=><LogRow key={l.id} log={l}/>)}{!data.logs.some(l=>l.date===(selected||today))&&<p className="empty">No practice logged for this day.</p>}</section></>}
- {page==='Progress'&&<><div className="headline"><div><h1>Progress</h1><p>Review your practice, one session at a time.</p></div></div><div className="metrics"><div className="metric"><span className="metric-label">Practice entries</span><strong>{data.logs.length}</strong></div><div className="metric"><span className="metric-label">Time practiced</span><strong>{data.logs.reduce((n,l)=>n+(l.minutes||0),0)}<small> min</small></strong></div><div className="metric"><span className="metric-label">Days practiced</span><strong>{new Set(data.logs.map(l=>l.date)).size}</strong></div></div><section className="panel"><div className="panel-head"><h2>Practice history</h2></div>{data.logs.map(l=><LogRow key={l.id} log={l}/>)}{!data.logs.length&&<p className="empty">Your practice history will appear here.</p>}</section></>}
- {page==='Settings'&&<><div className="headline"><div><h1>Settings</h1><p>Customize your practice categories.</p></div><button className="primary" onClick={()=>setModal('category')}><Plus size={18}/> Add category</button></div>{data.categories.map(c=><section className="panel" key={c.id}><div className="panel-head"><h2>{c.name}</h2></div><div className="chips">{c.subcategories.map(s=><span className="tag" key={s}>{s}<button className="icon" aria-label={'Remove '+s} onClick={()=>{if(data.exercises.some(e=>e.category===c.id&&e.subcategory===s))return alert('This subcategory is used by an exercise. Move the exercise first.');setData(d=>({...d,categories:d.categories.map(x=>x.id===c.id?{...x,subcategories:x.subcategories.filter(z=>z!==s)}:x)}))}}><X size={13}/></button></span>)}</div><form className="inline-form" onSubmit={ev=>{ev.preventDefault();const form=ev.currentTarget;const v=String(new FormData(form).get('sub')).trim();if(v&&!c.subcategories.includes(v))setData(d=>({...d,categories:d.categories.map(x=>x.id===c.id?{...x,subcategories:[...x.subcategories,v]}:x)}));form.reset()}}><input name="sub" placeholder="New subcategory" required/><button className="secondary small">Add</button></form></section>)}</>}
- </div></main>
- {modal&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><div className="dialog" role="dialog" aria-modal="true"><div className="dialog-head"><h2>{modal==='log'?'Log practice':modal==='piece'?'Add piece':modal==='category'?'Add category':edit?.name?'Edit exercise':pieceId?'Add passage':'Add exercise'}</h2><button className="icon" aria-label="Close" onClick={()=>setModal(null)}><X/></button></div>
- {modal==='log'&&<LogForm data={data} exercise={edit} pieceId={pieceId} today={today} save={addLog}/>}
- {modal==='exercise'&&<ExerciseForm data={data} exercise={edit} pieceId={pieceId} save={e=>{setData(d=>({...d,exercises:d.exercises.some(x=>x.id===e.id)?d.exercises.map(x=>x.id===e.id?e:x):[...d.exercises,e]}));setModal(null)}} archive={edit?.name?()=>{setData(d=>({...d,exercises:d.exercises.map(e=>e.id===edit.id?{...e,archived:true}:e)}));setModal(null)}:undefined}/>}
- {modal==='piece'&&<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);setData(d=>({...d,pieces:[...d.pieces,{id:id(),name:String(f.get('name')),artist:String(f.get('artist')),notes:String(f.get('notes'))}]}));setModal(null)}}><label>Title<input name="name" required/></label><label>Artist / composer<input name="artist"/></label><label>Notes<textarea name="notes"/></label><button className="primary full">Add piece</button></form>}
- {modal==='category'&&<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);setData(d=>({...d,categories:[...d.categories,{id:id(),name:String(f.get('name')),subcategories:[],color:'#598775'}]}));setModal(null)}}><label>Name<input name="name" required/></label><button className="primary full">Add category</button></form>}
- </div></div>}
- {current&&<div className="overlay"><div className="dialog"><div className="dialog-head"><div><small>GUIDED PRACTICE · {guideIndex+1} / {guided!.length}</small><h2>{current.name}</h2></div><button className="icon" aria-label="Stop guided practice" onClick={()=>setGuided(null)}><X/></button></div><p>{current.objective}</p><PracticeTimer key={current.id} minutes={current.minutes}/><button className="secondary full" onClick={()=>setMetro(true)}><Timer size={18}/> Metronome</button><div className="rating-grid">{ratings.map(r=><button className="secondary" key={r} onClick={()=>{addLog({id:id(),exerciseId:current.id,pieceId:current.pieceId,name:current.name,category:current.category,date:today,minutes:current.minutes,bpm:current.bpm,rating:r,notes:''},true);if(guideIndex+1<guided!.length)setGuideIndex(i=>i+1);else setGuided(null)}}>{labels[r]}</button>)}</div><button className="subtle" onClick={()=>guideIndex+1<guided!.length?setGuideIndex(i=>i+1):setGuided(null)}>Skip exercise</button></div></div>}
- {metro&&<Metronome onClose={()=>setMetro(false)}/>}
- </div>
+const nav = [['today', 'Today', House], ['exercises', 'Exercises', Library], ['repertoire', 'Repertoire', Music2], ['calendar', 'Calendar', CalendarDays], ['progress', 'Progress', TrendingUp], ['metronome', 'Metronome', Timer], ['chords', 'Chords', Grid3x3], ['settings', 'Settings', Settings2]] as const
+const Brand = () => <div className="brand"><span className="brandmark"><Guitar size={22} /></span><div><strong>Practice Room</strong><small>Guitar practice</small></div></div>
+
+function Page({ route: [page, id] }: { route: string[] }) {
+  switch (page) {
+    case 'exercises': return id ? <ExercisePage key={id} id={id} /> : <ExercisesPage />
+    case 'repertoire': return <RepertoirePage />
+    case 'calendar': return <CalendarPage date={id} />
+    case 'progress': return <ProgressPage />
+    case 'metronome': return <MetronomePage key={id} start={id ? Number(id) : undefined} />
+    case 'chords': return <ChordsPage />
+    case 'settings': return <SettingsPage />
+    case 'session': return <SessionPage />
+    case 'serial': return <SerialPage />
+    default: return <Today />
+  }
 }
-function LogForm({data,exercise,pieceId,today,save}:{data:Data;exercise?:Exercise;pieceId?:string;today:string;save:(l:Log,update:boolean)=>void}){
- const [target,setTarget]=useState(exercise?.id|| (pieceId?'piece:'+pieceId:'adhoc')),ex=data.exercises.find(e=>e.id===target),piece=data.pieces.find(p=>'piece:'+p.id===target),[rating,setRating]=useState<Rating|undefined>()
- return <form key={target} onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);const name=ex?.name||piece?.name||String(f.get('name')).trim();if(!name)return;save({id:id(),exerciseId:ex?.id,pieceId:ex?.pieceId||piece?.id,name,category:ex?.category|| (String(f.get('category'))||undefined),date:String(f.get('date')),minutes:Number(f.get('minutes'))||undefined,bpm:Number(f.get('bpm'))||undefined,rating,notes:String(f.get('notes'))},f.get('update')==='on')}}>
- <label>Practice item<select value={target} onChange={e=>{setTarget(e.target.value);setRating(undefined)}}><option value="adhoc">Something else (free text)</option><optgroup label="Exercises">{data.exercises.filter(e=>!e.archived).map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</optgroup><optgroup label="Pieces">{data.pieces.map(p=><option key={p.id} value={'piece:'+p.id}>{p.name}</option>)}</optgroup></select></label>
- {!ex&&!piece&&<label>What did you practice?<input name="name" required placeholder="e.g. Jazz chord voicings"/></label>}{!ex&&<label>Category (optional)<select name="category" defaultValue={piece?'repertoire':''}><option value="">None</option>{data.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
- <div className="form-row"><label>Date<input type="date" name="date" required defaultValue={today} max={today}/></label><label>Minutes<input name="minutes" type="number" min="0" max="1440" defaultValue={ex?.minutes||''}/></label><label>BPM<input name="bpm" type="number" min="20" max="400" defaultValue={ex?.bpm||''}/></label></div>
- {ex&&<><label>Assessment (optional)</label><div className="rating-grid">{ratings.map(r=><button type="button" key={r} className={rating===r?'primary':'secondary'} onClick={()=>setRating(rating===r?undefined:r)}>{labels[r]}</button>)}</div><label className="checkbox-line"><input type="checkbox" name="update" defaultChecked={ex.schedule.due<=today}/> Update spaced schedule</label></>}
- <label>Notes<textarea name="notes" placeholder="What worked? What to try next time?"/></label><button className="primary full">Save practice</button></form>
+
+function App() {
+  const route = useRoute(), page = route[0] || 'today', { toast, dismiss } = useStore(), m = useMetronome()
+  const [menu, setMenu] = useState(false), [logging, setLogging] = useState(false)
+  useEffect(() => setMenu(false), [route])
+  useEffect(() => { document.title = `${nav.find(n => n[0] === page)?.[1] ?? 'Practice'} · Practice Room` }, [page])
+  return <div className="app"><a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Skip to content</a>
+    <aside className={menu ? 'sidebar open' : 'sidebar'} id="menu"><Brand /><nav aria-label="Main">{nav.map(([path, name, Icon]) => <a key={path} href={'#/' + path} className="nav" aria-current={page === path ? 'page' : undefined}><Icon size={19} />{name}</a>)}</nav></aside>
+    {menu && <button className="scrim" aria-label="Close menu" onClick={() => setMenu(false)} />}
+    <div className="main"><header className="top"><button className="icon mobile-only" aria-label={menu ? 'Close menu' : 'Open menu'} aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button><span className="mobile-only top-name">Practice Room</span>
+      <div className="actions end">{m.running && page !== 'metronome' && <button className="secondary" onClick={metronome.stop} aria-label="Stop the metronome"><Square size={14} /> {m.bpm} BPM</button>}<button className="primary" onClick={() => setLogging(true)}><Plus size={18} /> Log practice</button></div></header>
+      <main className="content" id="main" tabIndex={-1}><Page route={route} /></main></div>
+    <div className="toasts" role="status">{toast && <div className={toast.error ? 'toast error' : 'toast'}>{toast.text}<button className="icon" aria-label="Dismiss" onClick={dismiss}><X size={15} /></button></div>}</div>
+    {logging && <LogDialog onClose={() => setLogging(false)} />}</div>
 }
-function ExerciseForm({data,exercise,pieceId,save,archive}:{data:Data;exercise?:Exercise;pieceId?:string;save:(e:Exercise)=>void;archive?:()=>void}){
- const [cat,setCat]=useState(exercise?.category||(pieceId?'repertoire':data.categories[0].id)),c=data.categories.find(x=>x.id===cat)!,[sub,setSub]=useState(exercise?.subcategory||c.subcategories[0]||'')
- return <form onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);save({id:exercise?.id||id(),name:String(f.get('name')).trim(),category:cat,subcategory:sub,objective:String(f.get('objective')),minutes:Number(f.get('minutes')),bpm:Number(f.get('bpm'))||undefined,targetBpm:Number(f.get('targetBpm'))||undefined,mode:String(f.get('mode')) as Mode,schedule:exercise?.schedule||{step:0,due:localDate()},pieceId:exercise?.pieceId||pieceId})}}>
- <label>Name<input name="name" defaultValue={exercise?.name} required/></label><div className="form-row"><label>Category<select value={cat} onChange={e=>{setCat(e.target.value);setSub(data.categories.find(x=>x.id===e.target.value)?.subcategories[0]||'')}}>{data.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Subcategory<select value={sub} onChange={e=>setSub(e.target.value)}><option value="">None</option>{c.subcategories.map(s=><option key={s}>{s}</option>)}</select></label></div><label>Current objective<textarea name="objective" defaultValue={exercise?.objective}/></label>
- <div className="form-row"><label>Minutes<input name="minutes" type="number" min="1" max="120" required defaultValue={exercise?.minutes||5}/></label><label>Working BPM<input name="bpm" type="number" min="20" max="400" defaultValue={exercise?.bpm}/></label><label>Target BPM<input name="targetBpm" type="number" min="20" max="400" defaultValue={exercise?.targetBpm}/></label></div><label>Scheduling<select name="mode" defaultValue={exercise?.mode||'spaced'}><option value="spaced">Adaptive spaced practice</option><option value="routine">Daily routine</option><option value="flexible">Flexible / ad hoc</option></select></label><button className="primary full">Save exercise</button>{archive&&<button type="button" className="subtle" onClick={archive}>Archive exercise</button>}</form>
+
+const messages: Record<string, string> = { cancelled: 'Sign-in was cancelled.', failed: 'Google sign-in did not complete. Please try again.', unconfigured: 'Google sign-in is not set up on this server yet.' }
+function SignIn() {
+  const problem = messages[new URLSearchParams(location.search).get('auth') ?? '']
+  return <main className="sign-in"><div className="sign-card"><Brand /><h1>Practice less at once. Remember more.</h1><p>Practice Room plans when to return to each exercise, mixes contrasting material, and keeps your guitar journal in one private place.</p>
+    {problem && <p className="notice" role="alert">{problem}</p>}
+    <a className="google" href="/api/auth/google"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z" /><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.300 5.500-4.800 7.200l7.700 6C44.400 38 47 31.900 47 24.600z" /><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600l8-6.200z" /><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z" /></svg>Sign in with Google</a>
+    <p className="hint">We store your name, email address and what you log. Nobody else can see it, and you can delete it all in Settings.</p></div></main>
 }
-function LogRow({log:l}:{log:Log}){return <div className="simple-row"><div className="grow"><strong>{l.name}</strong><p>{l.date}{l.rating?' · '+labels[l.rating]:''}{l.notes?' · '+l.notes:''}</p></div><span className="muted">{l.minutes||'–'} min{l.bpm?' · '+l.bpm+' BPM':''}</span></div>}
-function Calendar({data,date,setDate,selected,setSelected}:{data:Data;date:string;setDate:(d:string)=>void;selected?:string;setSelected:(d:string)=>void}){
- const d=new Date(date+'T12:00:00'),month=d.getMonth(),year=d.getFullYear(),first=new Date(year,month,1),start=plusDays(localDate(first),-((first.getDay()+6)%7));const days=Array.from({length:42},(_,i)=>plusDays(start,i))
- return <section className="panel"><div className="panel-head"><h2>{d.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</h2><div className="controls"><button className="icon" aria-label="Previous month" onClick={()=>setDate(localDate(new Date(year,month-1,1)))}><ArrowLeft/></button><button className="icon" aria-label="Next month" onClick={()=>setDate(localDate(new Date(year,month+1,1)))}><ArrowRight/></button></div></div><div className="calendar">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=><div className="dayname" key={x}>{x}</div>)}{days.map(day=>{const logs=data.logs.filter(l=>l.date===day),scheduled=data.exercises.filter(e=>e.mode==='spaced'&&e.schedule.due===day&&!e.archived);return <button onClick={()=>setSelected(day)} key={day} className={'day '+(new Date(day+'T12:00:00').getMonth()!==month?'outside ':'')+(selected===day?'selected ':'')+(logs.length?'logged':'')}><span>{Number(day.slice(-2))}</span><small>{logs.length?logs.length+' logged':scheduled.length?scheduled.length+' due':''}</small></button>})}</div></section>
+
+function Root() {
+  const [state, setState] = useState<Data | 'loading' | 'out' | Error>('loading')
+  const load = useCallback(async () => {
+    setState('loading')
+    try { setState((await api<{ signedIn: boolean }>('GET', '/me')).signedIn ? await loadAll() : 'out') } catch (e) { setState(e instanceof ApiError && e.status === 401 ? 'out' : e as Error) }
+  }, [])
+  useEffect(() => { void load() }, [load])
+  const signedOut = useCallback(() => { clearSession(); metronome.stop(); history.replaceState(null, '', '/'); setState('out') }, [])
+  if (state === 'loading') return <main className="sign-in"><p role="status">Loading your practice…</p></main>
+  if (state === 'out') return <SignIn />
+  if (state instanceof Error) return <main className="sign-in"><div className="sign-card"><h1>Practice Room did not load</h1><p>{state.message}</p><button className="primary" onClick={load}>Try again</button></div></main>
+  return <StoreProvider initial={state} onSignedOut={signedOut}><App /></StoreProvider>
 }
-function PracticeTimer({minutes}:{minutes:number}){const [left,setLeft]=useState(minutes*60),[run,setRun]=useState(false);useEffect(()=>{if(!run||left<=0)return;const t=setTimeout(()=>setLeft(x=>Math.max(0,x-1)),1000);return()=>clearTimeout(t)},[left,run]);return <div className="timer-box"><strong>{Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</strong><button className="primary" onClick={()=>setRun(v=>!v)}>{run?'Pause':'Start timer'}</button><button className="subtle" onClick={()=>{setRun(false);setLeft(minutes*60)}}>Reset</button></div>}
-function Metronome({onClose}:{onClose:()=>void}){const [bpm,setBpm]=useState(80),[run,setRun]=useState(false),[beat,setBeat]=useState(0),ctx=useRef<AudioContext|null>(null)
- useEffect(()=>{if(!run)return;const a=ctx.current;if(!a)return;let next=a.currentTime+.05,i=0;let frames:number[]=[];const tick=()=>{while(next<a.currentTime+.12){const o=a.createOscillator(),g=a.createGain();o.frequency.value=i%4===0?1250:850;g.gain.setValueAtTime(.1,next);g.gain.exponentialRampToValueAtTime(.001,next+.045);o.connect(g).connect(a.destination);o.start(next);o.stop(next+.05);const b=i%4;frames.push(window.setTimeout(()=>setBeat(b),Math.max(0,(next-a.currentTime)*1000)));i++;next+=60/bpm}};tick();const interval=setInterval(tick,25);return()=>{clearInterval(interval);frames.forEach(clearTimeout)}},[run,bpm]);useEffect(()=>()=>{ctx.current?.close()},[])
- return <div className="metronome"><div className="dialog-head"><h2>Metronome</h2><button className="icon" onClick={onClose} aria-label="Close metronome"><X/></button></div><div className="tempo">{bpm}<small>BPM</small></div><input aria-label="Tempo" type="range" min="30" max="240" value={bpm} onChange={e=>setBpm(Number(e.target.value))}/><div className="beat-dots">{[0,1,2,3].map(i=><i key={i} className={run&&beat===i?'on':''}/>)}</div><button className="primary full" onClick={async()=>{if(run){setRun(false);return}ctx.current??=new AudioContext();await ctx.current.resume();setRun(true)}}>{run?'Stop':'Start'}</button></div>
-}
-createRoot(document.getElementById('root')!).render(<App/>)
+createRoot(document.getElementById('root')!).render(<Root />)
