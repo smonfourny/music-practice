@@ -254,7 +254,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
           : <><div className="eyebrow">{block.parts > 1 ? `Turn ${block.part} of ${block.parts}` : 'Practice'}</div><h1>{work?.name ?? 'Removed exercise'}</h1>
             <p className="detail center">{dot}{work?.subcategory}</p>{work?.objective && <p>{work.objective}</p>}{work?.strategy && <p><strong>Strategy:</strong> {work.strategy}</p>}</>}
         {work?.steps && block.kind === 'work' && <Runner key={work.id} exercise={work} />}
-        {work && block.kind === 'work' && <ExerciseScale key={'scale' + work.id} exercise={work} />}
+        {work && block.kind === 'work' && <ExerciseScale key={'scale' + work.id} exercise={work} playing={!!s.since} />}
         <div className="countdown" role="timer" aria-label={`${Math.ceil(remaining / 60)} minutes left`}>{clock(Math.max(0, remaining))}</div>
         <p className={soon ? 'next-up soon' : 'next-up'} aria-live="polite">{next ? <>{soon ? 'Get ready' : 'Up next'}: <strong>{next.name}</strong>{next.bpm ? ` at ${next.bpm} BPM` : ''}{block.kind === 'break' && next.objective && <><br />{next.objective}</>}</> : 'Last one. Then you rate the session.'}</p>
         <button className="primary next-button" onClick={forward}><SkipForward size={26} /> {run ? 'Next exercise' : 'Next'}</button>

@@ -3,6 +3,7 @@ import { plusDays, type Log } from '../shared/domain'
 import { CategoryTime, WeeksChart } from './charts'
 import { LogDialog } from './forms'
 import { ReviewPanel } from './review'
+import { ScaleGrid } from './scales'
 import { useStore, useToday } from './store'
 import { LogRow, minutesText, PageHead, Panel, showDate } from './ui'
 
@@ -18,6 +19,7 @@ export function ProgressPage() {
     {data.aiReview && <ReviewPanel />}
     <WeeksChart logs={data.logs} today={today} />
     <CategoryTime logs={recent} categories={data.categories} focus={data.settings.focusCategory} />
+    {data.scales.length > 0 && <ScaleGrid />}
     {tempo.length > 0 && <Panel title="Tempo against target"><table className="bars"><tbody>{tempo.map(({ e, first }) => <tr key={e.id}><th scope="row"><a href={'#/exercises/' + e.id}>{e.name}</a></th><td><progress value={Math.min(e.bpm!, e.targetBpm!)} max={e.targetBpm} aria-hidden="true" /></td><td className="nowrap">{e.bpm} / {e.targetBpm} BPM{first && first !== e.bpm ? `, from ${first}` : ''}</td></tr>)}</tbody></table></Panel>}
     <Panel title="Journal"><div className="filters pad"><input type="search" aria-label="Search the journal" placeholder="Search notes, goals, obstacles…" value={query} onChange={e => { setQuery(e.target.value); setShown(40) }} /><select aria-label="Category" value={cat} onChange={e => setCat(e.target.value)}><option value="">All categories</option>{data.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
       {found.slice(0, shown).map((l, i) => <div key={l.id}>{found[i - 1]?.date !== l.date && <h3 className="day-head">{showDate(l.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</h3>}<LogRow log={l} category={data.categories.find(c => c.id === l.category)} onEdit={() => setLog(l)} /></div>)}

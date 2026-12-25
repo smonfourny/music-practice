@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { NOTES } from './chords'
 import { modes, ratings } from './domain'
+import { MAX_PLAY } from './scale-log'
 import { parseScale } from './scales'
 
 export const idSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
@@ -55,6 +56,10 @@ export const customChordSchema = z.object({
 }).refine(c => c.frets.some(f => f >= 0), 'Play at least one string')
 
 export const noteCallsSchema = z.object({ calls: z.array(z.object({ note: z.enum(NOTES), string: z.number().int().min(0).max(5), at: z.number().int().min(1).max(5e12), missed: z.boolean() })).min(1).max(500) })
+export const scalePlaysSchema = z.object({ plays: z.array(z.object({
+  scale: z.string().refine(s => { const scale = parseScale(s); return scale && !scale.shape }, 'Unknown scale'), shape: z.enum(['C', 'A', 'G', 'E', 'D']),
+  seconds: z.number().int().min(1).max(MAX_PLAY), at: z.number().int().min(1).max(5e12),
+})).min(1).max(500) })
 
 export type ExerciseInput = z.input<typeof exerciseSchema>
 export type LogInput = z.input<typeof logSchema>

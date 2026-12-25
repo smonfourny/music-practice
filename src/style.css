@@ -488,3 +488,15 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .notes-map .legend .many { background: #306a57; border-color: #306a57; }
 .notes-map .legend .miss { background: #fbe3cf; border-color: #a8520f; }
 .missed[aria-pressed=true] { background: #fbe3cf; border-color: #a8520f; color: #8a420b; }
+
+.scale-view .tabs button { min-width: 54px; }
+.tabs .ago { display: block; font-size: 11px; font-weight: 500; opacity: .8; }
+.next-shape { margin: 0; min-height: 40px; text-align: center; }
+.scale-grid { border-collapse: separate; border-spacing: 4px; width: 100%; max-width: 560px; margin-bottom: 14px; table-layout: fixed; }
+.scale-grid th { font-size: 13px; font-weight: 600; text-align: center; }
+.scale-grid tr > :first-child { text-align: left; width: 32%; }
+.scale-grid th small { display: block; color: var(--muted); font-weight: 400; }
+.scale-grid td { padding: 0; }
+.scale-grid button { width: 100%; min-height: 40px; padding: 0; border: 1px solid #ccd6cb; border-radius: 8px; background: #fff; font-size: 13px; }
+.scale-grid .fresh { background: #306a57; border-color: #306a57; color: #fff; }
+.scale-grid .old { background: #cfe3d6; border-color: #9cc4ac; }

@@ -1,3 +1,4 @@
+import { nextShape, playedScales } from '../shared/scale-log'
 import { describe, expect, it } from 'vitest'
 import { NOTES, qualities } from '../shared/chords'
 import { exerciseSchema } from '../shared/schema'
@@ -104,5 +105,18 @@ describe('scales', () => {
     expect(new Set(made.map(e => e.name)).size).toBe(made.length)
     for (const e of made) { expect(exerciseSchema.parse(e)).toMatchObject({ name: e.name, scale: e.scale }); expect(stagesOf(e.steps, { bpm: e.bpm })).toHaveLength(3) }
     expect([scaleLabel('Bb|dorian'), scaleLabel('A|blues|E'), scaleLabel('A|major|E'), scaleLabel('nonsense'), parseScale('H|major'), parseScale('A|major|X'), keyName('Ab', true)]).toEqual(['B♭ Dorian', 'A minor blues, Em shape', 'A major, E shape', '', null, null, 'G♯'])
+  })
+})
+
+describe('what to practice next', () => {
+  const day = (n: number) => new Date(2026, 0, n, 12).getTime(), c = (shape: string, lastAt: number, seconds = 60) => ({ scale: 'A|blues', shape, seconds, lastAt })
+  it('names a shape that was never played, then the longest ago, then the least time', () => {
+    const four = [c('G', day(1)), c('E', day(2)), c('D', day(2)), c('C', day(3))]
+    expect(nextShape(four, ['A|blues']).shape).toBe('A')
+    expect(nextShape([...four, c('A', day(3))], ['A|blues']).shape).toBe('G')
+    expect(nextShape([c('G', day(3), 50), c('E', day(3), 20), c('D', day(3) + 5, 10), c('C', day(3)), c('A', day(3))], ['A|blues']).shape).toBe('D')
+  })
+  it('lists the scales that were played, the latest first', () => {
+    expect(playedScales([c('G', 1), { ...c('E', 5), scale: 'E|major' }, c('D', 3)])).toEqual(['E|major', 'A|blues'])
   })
 })

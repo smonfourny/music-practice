@@ -1,6 +1,7 @@
 // Runs the real Worker code against a real local D1 database (workerd's SQLite) with the real migrations.
 import { chordChanges, starterExercises, wholePieceSteps } from '../shared/domain'
 import { countCalls, type NoteCount } from '../shared/notes'
+import { countPlays, type ScaleCount } from '../shared/scale-log'
 import { scaleShapesExercise } from '../shared/scales'
 import { readdirSync, readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -226,6 +227,16 @@ describe('practice data', () => {
     expect(sort(sent.reduce<NoteCount[]>(countCalls, []))).toEqual(notes)
     expect((await other.call('GET', '/data')).body.notes).toEqual([])
     for (const bad of [{ calls: [{ ...call('H', 1) }] }, { calls: [{ ...call('C', 1), string: 6 }] }, { calls: [] }]) expect((await u.call('PUT', '/notes', bad)).status).toBe(400)
+  })
+  it('adds up the time on each shape of a scale as the page does, once, and for its owner only', async () => {
+    const [u, other] = [await signIn(), await signIn()], play = (shape: string, at: number, seconds = 10) => ({ scale: 'A|blues', shape, seconds, at })
+    const sent = [[play('E', 100), play('D', 110), play('E', 120, 15)], [play('E', 120, 15)], [play('E', 130, 5)]]
+    for (const plays of sent) expect((await u.call('PUT', '/scales', { plays })).status).toBe(200)
+    const sort = (n: ScaleCount[]) => n.sort((a, b) => a.shape.localeCompare(b.shape)), scales = sort((await u.call('GET', '/data')).body.scales)
+    expect(scales).toEqual([{ scale: 'A|blues', shape: 'D', seconds: 10, lastAt: 110 }, { scale: 'A|blues', shape: 'E', seconds: 30, lastAt: 130 }])
+    expect(sort(sent.reduce<ScaleCount[]>(countPlays, []))).toEqual(scales)
+    expect((await other.call('GET', '/data')).body.scales).toEqual([])
+    for (const bad of [{ ...play('E', 1), scale: 'A|blues|E' }, { ...play('E', 1), scale: 'H|blues' }, play('B', 1), play('E', 1, 0), play('E', 1, 9999)]) expect((await u.call('PUT', '/scales', { plays: [bad] })).status).toBe(400)
   })
   it('gives the supplied exercises that people already have their steps, and leaves the rest alone', async () => {
     const u = await signIn()

@@ -2,14 +2,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, Play, Plus, Square } from 'lucide-react'
 import { NOTES } from '../shared/chords'
-import type { Exercise } from '../shared/domain'
+import { localDate, type Exercise } from '../shared/domain'
 import { fretRange, isFixedScale, keyName, mainKinds, needsSeven, parseScale, scaleExercise, scaleKinds, scaleLabel, scaleRef, scaleShapes, scaleTones, shapeLabel, type ScaleNote, type ScaleShape } from '../shared/scales'
+import { MAX_PLAY, MIN_STAY, nextShape, playedScales, type ScaleCount } from '../shared/scale-log'
 import { useAdd } from './add'
 import { metronome, useMetronome } from './metronome'
 import { MiniMetronome } from './metronome-view'
 import { moveScale, scaleLetter, showScale } from './scale-keys'
-import { exerciseInput, newId, useStore } from './store'
-import { PageHead, Panel, plural, useKeys } from './ui'
+import { exerciseInput, go, newId, useStore, useToday } from './store'
+import { minutesText, PageHead, Panel, plural, useKeys } from './ui'
 
 // ---------- What is remembered in this browser ----------
 
@@ -80,6 +81,39 @@ function useListen(shape: ScaleShape) {
   return { playing, listening: playing !== undefined, toggle: () => { if (stop.current) halt(); else void play().catch(halt) } }
 }
 
+// ---------- What was practiced ----------
+
+const SEND_EVERY = 15
+/** Counts the time on a shape while it is being played. Returns a mark for a change of shape by the metronome: then the shape counts, however short. */
+function usePlayed(scale: string, shape: string, playing: boolean) {
+  const { trackScale } = useStore(), byMetronome = useRef(false)
+  useEffect(() => {
+    byMetronome.current = false
+    if (!playing) return
+    let from = performance.now(), counted = false
+    const time = () => Math.round((performance.now() - from) / 1000)
+    const count = () => { const seconds = Math.min(time(), MAX_PLAY); if (seconds < 1) return; from = performance.now(); counted = true; trackScale({ scale, shape, seconds, at: Date.now() }) }
+    const timer = setInterval(() => { if (time() >= (counted ? SEND_EVERY : MIN_STAY)) count() }, 1000)
+    return () => { clearInterval(timer); if (counted || byMetronome.current) count() }
+  }, [scale, shape, playing])
+  return byMetronome
+}
+const daysAgo = (c: ScaleCount, today: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(localDate(new Date(c.lastAt)))) / 86_400_000))
+const agoShort = (n: number) => (n === 0 ? 'today' : n < 14 ? `${n} d` : n < 60 ? `${Math.floor(n / 7)} wk` : `${Math.floor(n / 30)} mo`)
+const agoSpoken = (n: number) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`)
+/** When each shape of each scale was last played. A tap opens it. */
+export function ScaleGrid({ onOpen }: { onOpen?: (scale: string, shape: string) => void }) {
+  const { data } = useStore(), today = useToday(), scales = playedScales(data.scales), next = scales.length > 0 && nextShape(data.scales, scales)
+  const open = onOpen ?? ((scale: string, shape: string) => { remember({ last: scale, shape }); go('scales') })
+  const name = (scale: string, shape: string) => `${scaleLabel(scale)}, ${shapeLabel(shape, parseScale(scale)!.kind.minor)}`
+  return <Panel title="Scales practiced">{next ? <div className="pad"><table className="scale-grid"><thead><tr><th scope="col">Shape</th>{[...'CAGED'].map(n => <th key={n} scope="col">{n}</th>)}</tr></thead>
+    <tbody>{scales.map(scale => <tr key={scale}><th scope="row">{scaleLabel(scale)}<small>{minutesText(Math.max(1, Math.round(data.scales.filter(c => c.scale === scale).reduce((n, c) => n + c.seconds, 0) / 60)))}</small></th>
+      {[...'CAGED'].map(shape => { const c = data.scales.find(x => x.scale === scale && x.shape === shape), ago = c && daysAgo(c, today)
+        return <td key={shape}><button className={ago === undefined ? '' : ago < 7 ? 'fresh' : 'old'} aria-label={`${name(scale, shape)}: ${ago === undefined ? 'not yet' : agoSpoken(ago)}`} onClick={() => open(scale, shape)}>{ago === undefined ? '–' : agoShort(ago)}</button></td> })}</tr>)}</tbody></table>
+    <button className="secondary" onClick={() => open(next.scale, next.shape)}>Next: {name(next.scale, next.shape)}</button></div>
+    : <p className="empty">Play a scale with the metronome or in a session, and it shows here.</p>}</Panel>
+}
+
 // ---------- The view ----------
 
 function FreeKeys() {
@@ -111,13 +145,15 @@ function AddScale({ scale, shape }: { scale: string; shape: ScaleShape }) {
 }
 
 /** One scale, a shape at a time. `keys` gives it the arrow keys and pedal while nothing else on the page needs them. */
-export function ScaleView({ scale: ref, keys, onChange, seven, adding }: { scale: string; keys?: boolean; onChange: (ref: string) => void; seven?: boolean; adding?: boolean }) {
+export function ScaleView({ scale: ref, keys, onChange, seven, adding, playing: inSession = false }: { scale: string; keys?: boolean; /** The clock of a session is running, also without a click. */ playing?: boolean; onChange: (ref: string) => void; seven?: boolean; adding?: boolean }) {
   const { root, kind, shape: only } = parseScale(ref)!, scale = scaleRef(root, kind.id), shapes = scaleShapes(scale), m = useMetronome(), [saved] = useState(prefs)
   const [name, setName] = useState<string>(only ?? saved.shape), [label, setLabel] = useState(saved.label), [every, setEvery] = useState(saved.every), [usePedal, setUsePedal] = useState(saved.pedal)
   const at = Math.max(0, shapes.findIndex(s => s.name === name)), shape = shapes[at], next = shapes[(at + 1) % shapes.length], title = scaleLabel(scale), called = (s: ScaleShape) => shapeLabel(s.name, kind.minor)
   const pick = (to: string) => { setName(to); if (!only) remember({ shape: to }) }
   const move = (by: 1 | -1) => pick(shapes[(at + by + shapes.length) % shapes.length].name)
   const latest = useRef(move); latest.current = move
+  const { data } = useStore(), today = useToday(), due = nextShape(data.scales, [scale]), dueShape = !only && due.shape !== shape.name ? shapes.find(s => s.name === due.shape) : undefined
+  const byMetronome = usePlayed(scale, shape.name, inSession || (m.running && m.bar >= 0))
   useEffect(() => showScale(by => latest.current(by), usePedal), [usePedal])
   // Bars since the shape last changed. Count-in bars are negative and do not count.
   const [bars, setBars] = useState(0), bar = useRef(-1)
@@ -126,7 +162,7 @@ export function ScaleView({ scale: ref, keys, onChange, seven, adding }: { scale
     const started = bar.current >= 0 && bar.current !== m.bar
     bar.current = m.bar
     if (!started) return
-    if (every && bars + 1 >= every) { latest.current(1); setBars(0) } else setBars(bars + 1)
+    if (every && bars + 1 >= every) { byMetronome.current = true; latest.current(1); setBars(0) } else setBars(bars + 1)
   }, [m.running, m.bar])
   const choose = (to: string) => { setBars(0); pick(to) }
   const { playing, listening, toggle } = useListen(useStable(shape)), left = every - bars
@@ -137,7 +173,9 @@ export function ScaleView({ scale: ref, keys, onChange, seven, adding }: { scale
     <div className="scale-now"><button className="secondary big" aria-label="Previous shape" onClick={() => { setBars(0); move(-1) }}><ChevronLeft size={22} /></button>
       <div aria-live="polite"><strong>{called(shape)}</strong><span className="muted"><span className="nowrap">{title}</span>, <span className="nowrap">{fretRange(shape)}</span></span></div>
       <button className="primary big" aria-label="Next shape" onClick={() => { setBars(0); move(1) }}><span className="hide-small">Next shape</span><ChevronRight size={22} /></button></div>
-    <div className="tabs center" role="group" aria-label="Shape, from low to high on the neck">{shapes.map(s => <button key={s.name} aria-pressed={s === shape} className={s === shape ? 'on' : ''} aria-label={`${called(s)}, ${fretRange(s)}`} onClick={() => choose(s.name)}>{s.name}{kind.minor && <small>m</small>}</button>)}</div>
+    <div className="tabs center" role="group" aria-label="Shape, from low to high on the neck">{shapes.map(s => { const c = data.scales.find(x => x.scale === scale && x.shape === s.name), ago = c && daysAgo(c, today)
+      return <button key={s.name} aria-pressed={s === shape} className={s === shape ? 'on' : ''} aria-label={`${called(s)}, ${fretRange(s)}, ${ago === undefined ? 'not practiced yet' : `practiced ${agoSpoken(ago)}`}`} onClick={() => choose(s.name)}>{s.name}{kind.minor && <small>m</small>}<span className="ago">{ago === undefined ? 'new' : agoShort(ago)}</span></button> })}</div>
+    {!only && <p className="next-shape">{dueShape && <button className="subtle" onClick={() => choose(dueShape.name)}>Practice next: {called(dueShape)}</button>}</p>}
     <Fretboard shape={shape} label={label} name={`${title}, ${called(shape)}`} playing={playing} />
     <p className="hint center"><span className="key root" /> Root <span className="key in-chord" /> 3rd, 5th{every > 0 && m.running && m.bar >= 0 && <strong> · {called(next)} in {plural(left, 'bar')}</strong>}</p>
     <Neck scale={scale} shape={shape} />
@@ -160,7 +198,7 @@ function useStable<T>(value: T): T {
  * The scale of an exercise. An exercise that is named after one scale keeps it: other scales can be looked at, and added.
  * Any other exercise remembers what is chosen here. Scale exercises without a scale can be given one.
  */
-export function ExerciseScale({ exercise: e, keys }: { exercise: Exercise; keys?: boolean }) {
+export function ExerciseScale({ exercise: e, keys, playing }: { exercise: Exercise; keys?: boolean; playing?: boolean }) {
   const { saveExercise } = useStore(), [scale, setScale] = useState(e.scale), saving = useRef(Promise.resolve())
   if (!parseScale(scale)) return e.category !== 'scales' ? null : <ScalePicker value="" none onChange={ref => { setScale(ref); void saveExercise(e.id, { ...exerciseInput(e), scale: ref }) }} />
   const change = (ref: string) => {
@@ -168,7 +206,7 @@ export function ExerciseScale({ exercise: e, keys }: { exercise: Exercise; keys?
     // One after the other, so that the last choice is the one that stays.
     if (!isFixedScale(e)) saving.current = saving.current.then(async () => { await saveExercise(e.id, { ...exerciseInput(e), scale: ref }) })
   }
-  return <ScaleView scale={scale} keys={keys} onChange={change} seven={needsSeven(e.steps)} adding={keys} />
+  return <ScaleView scale={scale} keys={keys} playing={playing} onChange={change} seven={needsSeven(e.steps)} adding={keys} />
 }
 
 /** For adding: a scale, then all five shapes or one of them. */
@@ -181,7 +219,10 @@ export function ScaleForm({ onDone }: { onDone: () => void }) {
 }
 
 export function ScalesPage() {
-  const [scale, setScale] = useState(() => (parseScale(prefs().last) ? prefs().last : 'A|blues'))
+  const [scale, setScale] = useState(() => (parseScale(prefs().last) ? prefs().last : 'A|blues')), [opened, setOpened] = useState(0)
+  const show = (ref: string) => { setScale(ref); remember({ last: ref }) }
+  const open = (ref: string, shape: string) => { remember({ shape }); show(ref); setOpened(n => n + 1); scrollTo({ top: 0, behavior: 'smooth' }) }
   return <><PageHead title="Scales" />
-    <Panel><div className="pad"><ScaleView scale={scale} keys adding onChange={ref => { setScale(ref); remember({ last: ref }) }} /><MiniMetronome /></div></Panel></>
+    <Panel><div className="pad"><ScaleView key={opened} scale={scale} keys adding onChange={show} /><MiniMetronome /></div></Panel>
+    <ScaleGrid onOpen={open} /></>
 }

@@ -2,9 +2,9 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { localDate, replay, type Exercise, type Rating, type Schedule } from '../shared/domain'
-import { categorySchema, chordRef, customChordSchema, dateSchema, daySchema, exerciseSchema, idSchema, lessonChangeSchema, lessonDaySchema, lessonSchema, logSchema, noteCallsSchema, pieceSchema, scheduleSchema, settingsSchema, weekSchema } from '../shared/schema'
+import { categorySchema, chordRef, customChordSchema, dateSchema, daySchema, exerciseSchema, idSchema, lessonChangeSchema, lessonDaySchema, lessonSchema, logSchema, noteCallsSchema, scalePlaysSchema, pieceSchema, scheduleSchema, settingsSchema, weekSchema } from '../shared/schema'
 import { review } from './review'
-import { opt, settingsOf, toCategory, toChord, toDay, toExercise, toLessons, toLog, toNoteCount, toPiece, type Row } from './rows'
+import { opt, settingsOf, toCategory, toChord, toDay, toExercise, toLessons, toLog, toNoteCount, toScaleCount, toPiece, type Row } from './rows'
 import { auth, currentUser, requireUser, sameOrigin, type AppEnv } from './auth'
 
 const rows = async (db: D1Database, sql: string, ...args: unknown[]) => (await db.prepare(sql).bind(...args).all<Row>()).results
@@ -40,11 +40,11 @@ const data = new Hono<AppEnv>()
   .get('/data', async c => {
     const db = c.env.DB, user = c.get('user')
     const of = (table: string) => db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).bind(user.id)
-    const [categories, pieces, exercises, days, chords, favorites, statuses, lessons, lessonDays, access, notes] = await db.batch<Row>([
+    const [categories, pieces, exercises, days, chords, favorites, statuses, lessons, lessonDays, access, notes, scales] = await db.batch<Row>([
       of('categories'), of('pieces'), of('exercises'),
       db.prepare('SELECT * FROM day_plans WHERE user_id = ? AND date >= ?').bind(user.id, localDate(new Date(Date.now() - 400 * 86_400_000))),
       of('custom_chords'), of('favorite_chords'), db.prepare('SELECT chord, status FROM chord_status WHERE user_id = ? ORDER BY added_at, chord').bind(user.id),
-      of('lessons'), of('lesson_days'), of('ai_access'), of('note_practice'),
+      of('lessons'), of('lesson_days'), of('ai_access'), of('note_practice'), of('scale_practice'),
     ])
     return c.json({
       user: { email: user.email, name: user.name }, settings: settingsOf(user),
@@ -53,7 +53,7 @@ const data = new Hono<AppEnv>()
       customChords: chords.results.map(toChord), favorites: favorites.results.map(r => String(r.chord)),
       chordStatus: Object.fromEntries(statuses.results.map(r => [r.chord, r.status])),
       lessons: toLessons(lessons.results, lessonDays.results),
-      notes: notes.results.map(toNoteCount),
+      notes: notes.results.map(toNoteCount), scales: scales.results.map(toScaleCount),
       // Left out for everyone who cannot use it.
       ...(access.results.length && { aiReview: true }),
     })
@@ -216,6 +216,16 @@ const data = new Hono<AppEnv>()
        SELECT ?1, value ->> 'note', value ->> 'string', 1, value ->> 'missed', value ->> 'at' FROM json_each(?2) WHERE true ORDER BY value ->> 'at'
        ON CONFLICT DO UPDATE SET count = count + (excluded.last_at > last_at), missed = iif(excluded.last_at >= last_at, excluded.missed, missed), last_at = max(last_at, excluded.last_at)`,
     ).bind(c.get('user').id, JSON.stringify(calls)).run()
+    return c.json({ ok: true })
+  })
+  .put('/scales', async c => {
+    const { plays } = await body(c.req, scalePlaysSchema)
+    // Time that was counted before has the same end, so sending it twice does no harm.
+    await c.env.DB.prepare(
+      `INSERT INTO scale_practice (user_id, scale, shape, seconds, last_at)
+       SELECT ?1, value ->> 'scale', value ->> 'shape', value ->> 'seconds', value ->> 'at' FROM json_each(?2) WHERE true ORDER BY value ->> 'at'
+       ON CONFLICT DO UPDATE SET seconds = seconds + iif(excluded.last_at > last_at, excluded.seconds, 0), last_at = max(last_at, excluded.last_at)`,
+    ).bind(c.get('user').id, JSON.stringify(plays)).run()
     return c.json({ ok: true })
   })
   // A piece, category or exercise that has history is protected by its foreign keys: see the 409 below.

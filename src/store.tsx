@@ -3,11 +3,12 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import { localDate, type Category, type ChordStatus, type CustomChord, type DayPlan, type Exercise, type Log, type Piece, type Settings } from '../shared/domain'
 import type { Lesson, LessonDay } from '../shared/lessons'
 import { countCalls, type NoteCall, type NoteCount } from '../shared/notes'
+import { countPlays, type ScaleCount, type ScalePlay } from '../shared/scale-log'
 import type { ExerciseInput, LogInput } from '../shared/schema'
 
 export type Data = {
   user: { email: string; name: string }; settings: Settings
-  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; chordStatus: Record<string, ChordStatus>; lessons: Lesson[]; logs: Log[]; notes: NoteCount[]
+  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; chordStatus: Record<string, ChordStatus>; lessons: Lesson[]; logs: Log[]; notes: NoteCount[]; scales: ScaleCount[]
   /** Only there for an account that may use the AI review. */
   aiReview?: true
 }
@@ -23,12 +24,35 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return out
 }
 
-// Notes that were called wait in this browser until the account has them, so a lost connection loses none.
-const CALLS = 'practice-room-note-calls'
-function unsentCalls(user: string): NoteCall[] {
-  try { const s = JSON.parse(localStorage.getItem(CALLS) ?? 'null') as { user: string; calls: NoteCall[] } | null; return s?.user === user ? s.calls : [] } catch { return [] }
+// Practice that is counted while playing waits in this browser until the account has it, so a lost connection loses none.
+type Queue = { store: string; path: string; field: string }
+const noteQueue: Queue = { store: 'practice-room-note-calls', path: '/notes', field: 'calls' }
+const scaleQueue: Queue = { store: 'practice-room-scale-plays', path: '/scales', field: 'plays' }
+function unsentIn<T>(q: Queue, user: string): T[] {
+  try { const s = JSON.parse(localStorage.getItem(q.store) ?? 'null'); return s?.user === user ? s[q.field] : [] } catch { return [] }
 }
-const keepCalls = (user: string, calls: NoteCall[]) => { try { if (calls.length) localStorage.setItem(CALLS, JSON.stringify({ user, calls: calls.slice(-500) })); else localStorage.removeItem(CALLS) } catch { /* They count until the page closes. */ } }
+const keepUnsent = (q: Queue, user: string, items: unknown[]) => { try { if (items.length) localStorage.setItem(q.store, JSON.stringify({ user, [q.field]: items.slice(-500) })); else localStorage.removeItem(q.store) } catch { /* They count until the page closes. */ } }
+type Run = <T>(work: () => Promise<T>, quiet?: boolean) => Promise<T | undefined>
+/** Returns how to add to a queue. What is added is sent a few seconds later, together, and again when that fails. */
+function useQueue<T extends { at: number }>(q: Queue, user: string, run: Run) {
+  const unsent = useRef<T[]>(null), sending = useRef<ReturnType<typeof setTimeout>>(undefined)
+  unsent.current ??= unsentIn<T>(q, user)
+  const send = useCallback((wait: number) => {
+    clearTimeout(sending.current)
+    sending.current = setTimeout(async () => {
+      const items = unsent.current!.slice(0, 500)
+      if (!items.length) return
+      if (!await run(() => api('PUT', q.path, { [q.field]: items }), true)) return send(30_000)
+      unsent.current = unsent.current!.filter(x => !items.includes(x)); keepUnsent(q, user, unsent.current)
+      if (unsent.current.length) send(0)
+    }, wait)
+  }, [q, run, user])
+  useEffect(() => { send(0); return () => clearTimeout(sending.current) }, [send])
+  return useCallback((items: T[]) => {
+    unsent.current = [...unsent.current!.filter(x => !items.some(n => n.at === x.at)), ...items]; keepUnsent(q, user, unsent.current)
+    send(4000)
+  }, [q, send, user])
+}
 
 async function loadAll(): Promise<Data> {
   const logs: Log[] = []
@@ -41,7 +65,7 @@ async function loadAll(): Promise<Data> {
       }
     })(),
   ])
-  return { ...data, logs: sortLogs(logs), notes: countCalls(data.notes, unsentCalls(data.user.email)) }
+  return { ...data, logs: sortLogs(logs), notes: countCalls(data.notes, unsentIn(noteQueue, data.user.email)), scales: countPlays(data.scales, unsentIn(scaleQueue, data.user.email)) }
 }
 const sortLogs = (logs: Log[]) => logs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
 const upsert = <T extends { id: string }>(list: T[], item: T) => (list.some(x => x.id === item.id) ? list.map(x => (x.id === item.id ? item : x)) : [...list, item])
@@ -91,19 +115,7 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
   /** Changes to exercises that wait a moment, so that a row of quick ones is saved once. */
   const waiting = useRef(new Map<string, { change: Partial<ExerciseInput>; timer: ReturnType<typeof setTimeout> }>())
 
-  const user = initial.user.email, unsent = useRef<NoteCall[]>(null), sending = useRef<ReturnType<typeof setTimeout>>(undefined)
-  unsent.current ??= unsentCalls(user)
-  const sendCalls = useCallback((wait: number) => {
-    clearTimeout(sending.current)
-    sending.current = setTimeout(async () => {
-      const calls = unsent.current!
-      if (!calls.length) return
-      if (!await run(() => api('PUT', '/notes', { calls }), true)) return sendCalls(30_000)
-      unsent.current = unsent.current!.filter(c => !calls.includes(c)); keepCalls(user, unsent.current)
-      if (unsent.current.length) sendCalls(0)
-    }, wait)
-  }, [run, user])
-  useEffect(() => { sendCalls(0); return () => clearTimeout(sending.current) }, [sendCalls])
+  const user = initial.user.email, queueNotes = useQueue<NoteCall>(noteQueue, user, run), queueScales = useQueue<ScalePlay>(scaleQueue, user, run)
 
   const actions = useMemo(() => {
     const mergeExercises = (d: Data, changed: Exercise[]) => ({ ...d, exercises: changed.reduce(upsert, d.exercises) })
@@ -132,10 +144,11 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
       }),
       /** Counts notes that an exercise called. They are sent a few seconds later, together. */
       trackNotes: (calls: NoteCall[]) => {
-        unsent.current = [...unsent.current!.filter(c => !calls.some(n => n.at === c.at)), ...calls]; keepCalls(user, unsent.current)
+        queueNotes(calls)
         setData(d => ({ ...d, notes: countCalls(d.notes, calls) }))
-        sendCalls(4000)
       },
+      /** Counts time that a shape of a scale was played. */
+      trackScale: (play: ScalePlay) => { queueScales([play]); setData(d => ({ ...d, scales: countPlays(d.scales, [play]) })) },
       /** Shows a small change at once and saves it shortly after, for a button that is pressed again and again. */
       tweakExercise: (id: string, change: Pick<Partial<ExerciseInput>, 'bpm' | 'steps'>) => {
         const show = (d: Data): Data => ({ ...d, exercises: d.exercises.map(e => (e.id === id ? { ...e, ...change } as Exercise : e)) })
@@ -195,7 +208,7 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
       signOut: () => run(async () => { await api('POST', '/auth/logout'); onSignedOut() }),
       deleteAccount: () => run(async () => { await api('DELETE', '/account'); onSignedOut() }),
     }
-  }, [run, refresh, onSignedOut, sendCalls, user])
+  }, [run, refresh, onSignedOut, queueNotes, queueScales])
   return { data, toast, ...actions }
 }
 
