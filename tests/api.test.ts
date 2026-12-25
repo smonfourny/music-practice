@@ -201,12 +201,12 @@ describe('validation', () => {
 })
 
 describe('Google sign-in', () => {
-  const idToken = (over = {}) => ['{}', JSON.stringify({ iss: 'https://accounts.google.com', aud: 'client', exp: Date.now() / 1000 + 600, sub: 'g-1', email: 'g@example.com', name: 'G', ...over }), 'sig']
+  const idToken = (over = {}) => ['{"alg":"RS256"}', JSON.stringify({ iat: Math.floor(Date.now() / 1000), iss: 'https://accounts.google.com', aud: 'client', exp: Math.floor(Date.now() / 1000) + 600, sub: 'g-1', email: 'g@example.com', name: 'G', ...over }), 'sig']
     .map(p => Buffer.from(p).toString('base64url')).join('.')
   async function flow({ claims = {}, state }: { claims?: object; state?: string } = {}) {
     const start = await app.request(origin + '/api/auth/google', {}, env)
     const url = new URL(start.headers.get('location')!), cookie = start.headers.get('set-cookie')!.split(';')[0]
-    const google = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'x', token_type: 'Bearer', expires_in: 60, id_token: idToken(claims) }))
+    const google = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'x', token_type: 'Bearer', expires_in: 60, id_token: idToken({ nonce: url.searchParams.get('nonce'), ...claims }) }))
     const res = await app.request(`${origin}/api/auth/google/callback?code=abc&state=${state ?? url.searchParams.get('state')}`, { headers: { cookie } }, env)
     const calls = google.mock.calls.length
     google.mockRestore()
@@ -228,7 +228,7 @@ describe('Google sign-in', () => {
   })
   it.each([
     ['a wrong state', { state: 'forged' }], ['another app\'s token', { claims: { aud: 'other' } }],
-    ['another issuer', { claims: { iss: 'https://evil.test' } }], ['an expired token', { claims: { exp: 1 } }],
+    ['another issuer', { claims: { iss: 'https://evil.test' } }], ['an expired token', { claims: { exp: 1 } }], ['a replayed token', { claims: { nonce: 'old' } }],
   ])('refuses %s', async (_, opts) => {
     const { res, session } = await flow(opts)
     expect([res.headers.get('location'), session]).toEqual(['/?auth=failed', undefined])

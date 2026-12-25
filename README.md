@@ -50,7 +50,7 @@ npm run db:remote
 
 ## Security and limits
 
-- Sign-in is the OAuth authorization code flow with PKCE, through Arctic. Sessions are random tokens in `HttpOnly` cookies; the database stores only their hashes.
+- Sign-in is the OAuth authorization code flow with PKCE, through oauth4webapi. Sessions are random tokens in `HttpOnly` cookies; the database stores only their hashes.
 - Every query is scoped to the signed-in user, and the foreign keys include the user, so a row cannot refer to someone else's data. `tests/api.test.ts` checks both.
 - Writes from other sites are refused, all input is validated, and a strict Content-Security-Policy applies.
 - One account can make 3,000 changes a day, to protect the free D1 quota. On the free plans, going over a quota causes errors until the next day, not charges.

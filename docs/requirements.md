@@ -3,7 +3,7 @@
 ## Core
 - Responsive desktop/mobile website; English interface. Sandrine's French subcategory labels are translated into English.
 - Google sign-in; any Google user, private data scoped server-side to identity. No public practice logs.
-- Cloudflare Workers + D1, React/TypeScript/Vite. Hono for routing and Arctic for OAuth; plain D1 queries instead of Drizzle, to keep CPU time low. GitHub deployments. No paid services unless explicitly approved.
+- Cloudflare Workers + D1, React/TypeScript/Vite. Hono for routing and oauth4webapi for OAuth; plain D1 queries instead of Drizzle, to keep CPU time low. GitHub deployments. No paid services unless explicitly approved.
 - Exercise library: customizable categories/subcategories, archive with preserved history; optional tempo, objective, duration, strategy and schedule.
 - Rhythm is the main focus: it comes early every day, with a daily pulse drill. The focus category is a setting.
 - Repertoire: suspend and resume pieces that are not being practised; add pieces independently, add separately scheduled passages, log whole pieces or unspecified sections, optional resource links.

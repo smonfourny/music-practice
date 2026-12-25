@@ -1,7 +1,7 @@
-// Google sign-in (OAuth 2.0 authorization code flow with PKCE, through Arctic) and cookie sessions stored in D1.
-import { decodeIdToken, generateCodeVerifier, generateState, Google } from 'arctic'
+// Google sign-in (OAuth 2.0 authorization code flow with PKCE, through oauth4webapi) and cookie sessions stored in D1.
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import * as oauth from 'oauth4webapi'
 import { defaultCategories } from '../shared/domain'
 
 export type User = { id: string; email: string; name: string; settings: string }
@@ -72,41 +72,52 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next()
 }
 
+const GOOGLE: oauth.AuthorizationServer = {
+  issuer: 'https://accounts.google.com',
+  authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+  token_endpoint: 'https://oauth2.googleapis.com/token',
+}
 function google(c: Ctx) {
-  const { GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_SECRET: secret } = c.env
-  return id && secret ? new Google(id, secret, new URL('/api/auth/google/callback', c.req.url).toString()) : null
+  const { GOOGLE_CLIENT_ID: client_id, GOOGLE_CLIENT_SECRET: secret } = c.env
+  return client_id && secret ? { client: { client_id }, secret, redirectUri: new URL('/api/auth/google/callback', c.req.url).toString() } : null
 }
 
-type Claims = { iss: string; aud: string; exp: number; sub: string; email?: string; name?: string }
+type Claims = { sub: string; email?: string; name?: string }
 
 export const auth = new Hono<AppEnv>()
-  .get('/google', c => {
-    const provider = google(c)
-    if (!provider) return c.redirect('/?auth=unconfigured')
-    const state = generateState(), verifier = generateCodeVerifier()
-    const url = provider.createAuthorizationURL(state, verifier, ['openid', 'email', 'profile'])
-    url.searchParams.set('prompt', 'select_account')
-    setCookie(c, FLOW, `${state}.${verifier}`, { ...cookie, maxAge: 600 })
+  .get('/google', async c => {
+    const app = google(c)
+    if (!app) return c.redirect('/?auth=unconfigured')
+    const state = oauth.generateRandomState(), nonce = oauth.generateRandomNonce(), verifier = oauth.generateRandomCodeVerifier()
+    const url = new URL(GOOGLE.authorization_endpoint!)
+    url.search = new URLSearchParams({
+      response_type: 'code', client_id: app.client.client_id, redirect_uri: app.redirectUri, scope: 'openid email profile', state, nonce,
+      code_challenge: await oauth.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256', prompt: 'select_account',
+    }).toString()
+    setCookie(c, FLOW, [state, nonce, verifier].join('.'), { ...cookie, maxAge: 600 })
     return c.redirect(url.toString())
   })
   .get('/google/callback', async c => {
-    const provider = google(c)
-    if (!provider) return c.redirect('/?auth=unconfigured')
-    const [state, verifier] = (getCookie(c, FLOW) ?? '').split('.')
+    const app = google(c)
+    if (!app) return c.redirect('/?auth=unconfigured')
+    const [state, nonce, verifier] = (getCookie(c, FLOW) ?? '').split('.')
     deleteCookie(c, FLOW, cookie)
-    const code = c.req.query('code')
     if (c.req.query('error')) return c.redirect('/?auth=cancelled')
-    if (!code || !state || !verifier || c.req.query('state') !== state) return c.redirect('/?auth=failed')
+    if (!state || !nonce || !verifier) return c.redirect('/?auth=failed')
     let claims: Claims
     try {
-      // The token comes straight from Google over TLS, so OpenID Connect lets TLS stand in for a signature check.
-      claims = decodeIdToken((await provider.validateAuthorizationCode(code, verifier)).idToken()) as Claims
+      const params = oauth.validateAuthResponse(GOOGLE, app.client, new URL(c.req.url), state)
+      const response = await oauth.authorizationCodeGrantRequest(GOOGLE, app.client, oauth.ClientSecretPost(app.secret), params, app.redirectUri, verifier)
+      // Checks the token's issuer, audience, expiry and nonce. It comes straight from Google over TLS, so OpenID Connect
+      // lets TLS stand in for a signature check.
+      const result = await oauth.processAuthorizationCodeResponse(GOOGLE, app.client, response, { expectedNonce: nonce, requireIdToken: true })
+      const { sub, email, name } = oauth.getValidatedIdTokenClaims(result)!
+      claims = { sub, email: typeof email === 'string' ? email : undefined, name: typeof name === 'string' ? name : undefined }
     } catch (e) {
-      console.error('Google sign-in failed:', e instanceof Error ? e.name : 'unknown error')
+      const { name, code, error } = e as { name?: string; code?: string; error?: string }
+      console.error('Google sign-in failed:', name, code, error)
       return c.redirect('/?auth=failed')
     }
-    const issuerOk = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com'
-    if (!issuerOk || claims.aud !== c.env.GOOGLE_CLIENT_ID || claims.exp * 1000 < Date.now() || !claims.sub) return c.redirect('/?auth=failed')
     sendSession(c, await createSession(c.env.DB, await upsertUser(c.env.DB, claims)))
     return c.redirect('/')
   })
@@ -118,7 +129,7 @@ export const auth = new Hono<AppEnv>()
   })
 
 /** `sub` is Google's permanent id for the person. An email address can change hands, so it never identifies anyone. */
-export async function upsertUser(db: D1Database, claims: Pick<Claims, 'sub' | 'email' | 'name'>) {
+export async function upsertUser(db: D1Database, claims: Claims) {
   const email = claims.email ?? '', name = claims.name ?? claims.email ?? 'Guitarist'
   const row = await db.prepare(
     'INSERT INTO users (id, google_sub, email, name, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id',
