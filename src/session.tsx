@@ -5,7 +5,7 @@ import { Check, Flag, Pause, Play, Plus, SkipForward, X } from 'lucide-react'
 import { agenda, buildSession, canVary, DEFAULT_MINUTES, drillDone, drillMark, drillNote, hardPart, inRotation, localDate, newDrill, plusDays, ratings, SERIAL_GOAL, serialMark, serialNext, variations, type Block, type Drill, type Exercise, type Rating } from '../shared/domain'
 import { ChordStrip, LearningChords } from './chords'
 import { applyDrill, metronome, useMetronome } from './metronome'
-import { MiniMetronome, runExercise, runKey, runLetter, Runner, Steps } from './metronome-view'
+import { MiniMetronome, NotesMap, runExercise, runKey, runLetter, Runner, Steps } from './metronome-view'
 import { go, useStore, useToday } from './store'
 import type { LogInput } from '../shared/schema'
 import { scaleKey, scaleLetter } from './scale-keys'
@@ -158,7 +158,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
   const paused = useRef<number | null>(null)
   const click = (b: Block, stage: number | null = null, plain = !!s.drill) => {
     const e = b.kind === 'work' ? exercise(b.exerciseId) : undefined
-    if (!e || (!s.click && stage === null) || (e.steps && !plain && runExercise(e, stage ?? 0))) return
+    if (!e || (!s.click && stage === null) || (e.steps && !plain && runExercise(e, data.notes, stage ?? 0))) return
     if (s.click && e.bpm) { metronome.configure({ bpm: e.bpm }); void metronome.start().catch(() => {}) }
   }
   /** Stops the click, and takes back a pattern that belonged to this exercise's steps. */
@@ -263,7 +263,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
         <p className="hint hide-small">{run ? 'While the metronome runs the exercise, the right arrow or pedal goes to the next stage and the left one goes back. R repeats, S stays, Space pauses.' : <>Space pauses. The right arrow or a page-turner pedal goes on; the left one pauses. H marks a hard spot, to name at the end.</>}</p>
       </div>
       {work && block.kind === 'work' && <div className="session-tools">
-        {work.steps && <Steps exercise={work} />}
+        {work.steps && <><Steps exercise={work} /><NotesMap exercise={work} /></>}
         {asksFirst && <><RatingPicker label="Play it once, cold. How was that first try?" value={s.first[work.id] ?? undefined} onChange={rate} /><p className="hint hide-small">Or press 1 to 4. You can also fill it in at the end.</p></>}
         {canVary(work) && <p className="hint"><strong>Vary it:</strong> {variations[(s.index + work.name.length) % variations.length]}</p>}
         <ChordStrip refs={work.chords} />

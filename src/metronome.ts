@@ -194,8 +194,11 @@ class Engine {
   private playing = 0
   private stageConfig = (s: RunStage) => ({ ...applyDrill({ ...this.state.config, subdivision: (this.before ?? this.state.config).subdivision }, s.drill.set), bpm: s.bpm })
   goTo = (index: number) => { const run = this.state.run; if (run) this.startRun(run.stages, Math.max(0, Math.min(run.stages.length - 1, index))) }
-  /** New bar prompts for the run that is going on. The click does not stop for them. */
-  reprompt = (stages: RunStage[]) => { const run = this.state.run; if (run) this.set({ run: { ...run, stages: run.stages.map((s, i) => ({ ...s, prompts: stages[i]?.prompts ?? s.prompts })) } }) }
+  /** New bar prompts for the run that is going on, wherever the stage's present ones are used. The click does not stop for them. */
+  reprompt = (prompts: string[]) => {
+    const run = this.state.run, old = run?.stages[run.index].prompts
+    if (run) this.set({ run: { ...run, stages: run.stages.map(s => (s.prompts === old ? { ...s, prompts } : s)) } })
+  }
   holdStage = (hold: boolean) => { const run = this.state.run; if (run) this.set({ run: { ...run, hold } }) }
   /** At the end of a bar: moves on when the stage has lasted long enough. */
   private nextStage() {

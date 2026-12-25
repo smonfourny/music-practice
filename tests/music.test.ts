@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { allVoicings, barresMutedString, chordLabel, describe as describeChord, harmonyProblems, identify, isKind, midi, nextChord, NOTES, OPEN_STRINGS, playabilityProblems, qualities, ROOTLESS, searchChords, withoutRoot } from '../shared/chords'
 import { jazzShapes } from '../scripts/jazz-shapes'
 import { readyMade, wholePieceSteps } from '../shared/domain'
-import { askNotes, barsAreOpen, notesAsked, parseSteps, randomNotes, stagesOf } from '../src/steps'
+import { countCalls, fretOf, noteOrder, placeAt, spotLabel, spotOf, spots, type NoteCount } from '../shared/notes'
+import { askNotes, barsAreOpen, notesAsked, parseSteps, stagesOf } from '../src/steps'
 import { applyDrill, bpmAt, clickAt, defaultConfig, drillOf, drills, tapError, tapStats, tapTempo, type MetronomeConfig } from '../src/metronome'
 
 const library: Record<string, Record<string, [string, string][]>> = JSON.parse(readFileSync('public/chords.json', 'utf8'))
@@ -164,7 +165,7 @@ describe('exercise steps', () => {
     expect([8, 3, 10, 5, 1, 8].map((f, i) => (OPEN_STRINGS[i] + f) % 12)).toEqual([0, 0, 0, 0, 0, 0])
   })
   it('asks for every note once on every string', () => {
-    const notes = randomNotes()
+    const notes = noteOrder([], false).map(spotLabel)
     expect([notes.length, new Set(notes).size]).toEqual([72, 72])
     expect(new Set(notes.slice(0, 6).map(n => n.split(' on ')[0])).size).toBe(1)
   })
@@ -174,6 +175,28 @@ describe('exercise steps', () => {
     const all = askNotes(e.steps, 'all')
     expect([notesAsked(all), prompts(all).length, askNotes(all, 'natural') === e.steps]).toEqual(['all', 72, true])
     expect(notesAsked(steps('Internal pulse'))).toBeUndefined()
+  })
+  it('asks first for missed notes, then for the ones practised least and longest ago', () => {
+    const of = (list: [string, number, number, boolean?][]): NoteCount[] => list.map(([label, count, lastAt, missed = false]) => ({ ...spotOf(label)!, count, lastAt, missed }))
+    const some = of([['C on the A string', 5, 9, true], ['D on the A string', 1, 3], ['D on the B string', 1, 4]]), order = noteOrder(some, true).map(spotLabel)
+    expect(order).toHaveLength(42); expect(new Set(order).size).toBe(42)
+    expect(order[0]).toBe('C on the A string')
+    // The note that an earlier run left unfinished goes on with the strings that are left. What was practised comes last, the oldest first or together with its note.
+    expect(order.slice(1, 5).every(x => x.startsWith('D '))).toBe(true); expect(order.slice(-2).every(x => /^D on the [AB] string/.test(x))).toBe(true)
+    // Sharps and flats that join later come first, with a known note now and then.
+    const known = spots(true).map((s, i) => ({ ...s, count: 6, lastAt: i + 1, missed: false })), all = noteOrder(known, false)
+    expect(all).toHaveLength(72); expect(all.slice(0, 10).map(s => s.note.length > 1)).toEqual([true, true, true, true, false, true, true, true, true, false])
+    expect(all[4]).toEqual(spots(true)[0])
+  })
+  it('counts a call once, however often it is sent', () => {
+    const call = { note: 'C', string: 1, at: 100, missed: false }, once = countCalls([], [call])
+    expect(countCalls(once, [call])).toEqual(once)
+    expect(countCalls(once, [{ ...call, missed: true }])).toEqual([{ note: 'C', string: 1, count: 1, missed: true, lastAt: 100 }])
+    expect(countCalls(once, [{ ...call, at: 200 }])[0].count).toBe(2)
+  })
+  it('knows where the notes are, and keeps the bar that is being played', () => {
+    expect([0, 1, 2, 3, 4, 5].map(string => fretOf({ note: 'C', string }))).toEqual([8, 3, 10, 5, 1, 8])
+    for (const bar of [0, 2, 7]) { const p = placeAt(['now', 'next', 'then'], bar); expect([p[bar % 3], p[(bar + 1) % 3]]).toEqual(['now', 'next']) }
   })
   it('recognises the drill that is set', () => {
     for (const d of drills) expect(drillOf(applyDrill(defaultConfig, d.set))?.name).toBe(d.name)

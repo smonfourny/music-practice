@@ -383,6 +383,16 @@ try {
     await page.waitForTimeout(900); assert.deepEqual(await kept(), [34, true])
     await page.reload(); await tempo.getByText('34 BPM').waitFor(); await page.getByRole('button', { name: 'Natural notes only' }).click(); await page.waitForTimeout(900); assert.deepEqual(await kept(), [34, false])
     await page.getByRole('button', { name: 'Run it' }).click()
+    // Each note counts once its bar is over. A missed one comes back in the same run.
+    await page.getByRole('button', { name: 'Stop the run' }).click(); await page.evaluate(async id => { const { schedule, id: _, ...e } = (await (await fetch('/api/data')).json()).exercises.find(e => e.id === id); await fetch('/api/exercises/' + id, { method: 'PUT', body: JSON.stringify({ ...e, bpm: 240 }) }) }, ids['Notes on the fretboard'])
+    await page.reload(); await page.getByText('0 of 42 notes practiced').waitFor(); await page.getByRole('button', { name: 'Run it' }).click(); await page.getByText('Bar 1', { exact: true }).waitFor()
+    const called = await prompt.innerText(), [note, string] = called.split(' on the '), missed = page.getByRole('button', { name: 'Missed: ' + note + ' on ' + string.replace(' string', ''), exact: true })
+    await page.keyboard.press('m'); await page.getByRole('button', { name: /^Marked as missed/ }).waitFor(); assert.equal(await prompt.innerText(), called)
+    await page.getByText('Bar 5', { exact: true }).waitFor(); assert.equal(await prompt.innerText(), called); await missed.waitFor(); await shot(page, 'notes-tracked')
+    await page.getByText('Bar 7', { exact: true }).waitFor(); await page.getByRole('button', { name: 'Stop the run' }).click()
+    await page.getByText('5 of 42 notes practiced').waitFor(); await page.reload(); await page.getByText('5 of 42 notes practiced').waitFor(); await shot(page, 'notes-map')
+    await page.waitForFunction(() => !localStorage['practice-room-note-calls']); assert.equal((await page.evaluate(async () => (await (await fetch('/api/data')).json()).notes)).reduce((n, x) => n + x.count, 0), 6)
+    await page.getByRole('button', { name: 'Run it' }).click()
     // Editing: a pattern that is added becomes a stage.
     await page.getByRole('button', { name: 'Stop the run' }).click(); await go(page, 'exercises/cc')
     await page.getByRole('button', { name: 'Add steps' }).click(); await page.getByLabel(/^How to practice it/).fill('Change chords with the'); await page.getByText('Let the metronome run it').last().click(); await page.getByLabel('Add a metronome pattern').selectOption('Offbeats'); await shot(page, 'steps-edit')

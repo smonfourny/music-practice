@@ -3,6 +3,8 @@ import { Minus, Play, Plus, Square } from 'lucide-react'
 import { accents, applyDrill, clampBpm, drillOf, drills, MAX_BPM, metronome, MIN_BPM, tapError, tapStats, tapTempo, useMetronome, type Accent, type MetronomeConfig, type Placement } from './metronome'
 import { askNotes, barsAreOpen, isBars, isPlay, notesAsked, parseSteps, stageLines, stagesOf, type Line, unbroken } from './steps'
 import { scaleKey, scaleLetter } from './scale-keys'
+import { chordLabel } from '../shared/chords'
+import { fretOf, noteOrder, placeAt, spotLabel, spotOf, spots, stringNames, type NoteCall, type NoteCount, type Spot } from '../shared/notes'
 import { useStore } from './store'
 import { PageHead, Panel, useAwake, useKeys } from './ui'
 
@@ -23,20 +25,20 @@ function TempoRow() {
 const BARS = 'practice-room-stage-bars'
 const savedBars = () => { try { return Number(localStorage.getItem(BARS)) || 16 } catch { return 16 } }
 /** Starts the exercise's own metronome run. False when its steps name no pattern. */
-export function runExercise({ steps, bpm, scale }: { steps: string; bpm?: number; scale?: string }, stage = 0) {
-  const stages = stagesOf(steps, { bpm: bpm ?? metronome.state.config.bpm, bars: savedBars(), scale })
+export function runExercise({ steps, bpm, scale }: { steps: string; bpm?: number; scale?: string }, notes: NoteCount[], stage = 0) {
+  const stages = stagesOf(steps, { bpm: bpm ?? metronome.state.config.bpm, bars: savedBars(), scale, notes })
   if (stages.length) metronome.startRun(stages, stage)
   return stages.length > 0
 }
 
 /** How to do an exercise. The patterns named in the text are buttons: a stage starts the run there, others just play. */
 export function Steps({ exercise: e }: { exercise: { steps: string; bpm?: number; scale?: string } }) {
-  const m = useMetronome(), lines = parseSteps(e.steps), stages = stageLines(lines), now = m.running ? drillOf(m.config) : undefined
+  const { data } = useStore(), m = useMetronome(), lines = parseSteps(e.steps), stages = stageLines(lines), now = m.running ? drillOf(m.config) : undefined
   const show = (l: Line) => l.parts.map((p, i) => {
     if (!p.tag) return <span key={i}>{p.text}</span>
     const { drill, up = 0, bpm } = p.tag, stage = stages.indexOf(l), on = stage >= 0 ? m.run?.index === stage : !m.run && now === drill
     return <button key={i} type="button" className={'drill-link ' + (on ? 'on' : '')} aria-pressed={on} aria-label={`${on ? 'Stop' : 'Start'} the metronome: ${p.text}`} title={drill.how}
-      onClick={() => (on ? metronome.stop() : stage >= 0 ? runExercise(e, stage) : metronome.startDrill(drill.set, (bpm ?? e.bpm ?? m.config.bpm) + up))}>{on ? <Square size={12} /> : <Play size={12} />} {p.text}</button>
+      onClick={() => (on ? metronome.stop() : stage >= 0 ? runExercise(e, data.notes, stage) : metronome.startDrill(drill.set, (bpm ?? e.bpm ?? m.config.bpm) + up))}>{on ? <Square size={12} /> : <Play size={12} />} {p.text}</button>
   })
   const steps = lines.filter(l => !l.label)
   const labels = lines.filter(l => l.label && !isBars(l)), numbered = steps.length > 0 && <ol>{steps.map((l, i) => { const below = lines[lines.indexOf(l) + 1]; return <li key={i}>{show(l)}{below && isBars(below) && <small>{below.parts[0]?.text.includes('|') ? 'Shown bar by bar.' : <>In each bar: {show(below)}</>}</small>}</li> })}</ol>
@@ -66,29 +68,82 @@ const RunTempo = ({ exercise }: { exercise: Tempo }) => {
 }
 /** Natural notes come first. Sharps and flats join when the player says so, also in the middle of a run. */
 function NoteChoice({ exercise: e }: { exercise: Tempo }) {
-  const { tweakExercise } = useStore(), asked = notesAsked(e.steps)
+  const { data, tweakExercise } = useStore(), asked = notesAsked(e.steps)
   if (!asked) return null
   const change = () => {
-    const steps = askNotes(e.steps, asked === 'natural' ? 'all' : 'natural')
-    metronome.reprompt(stagesOf(steps, { bpm: e.bpm ?? metronome.state.config.bpm, bars: savedBars(), scale: e.scale }))
+    const { run, bar } = metronome.state, steps = askNotes(e.steps, asked === 'natural' ? 'all' : 'natural'), list = noteOrder(data.notes, asked !== 'natural').map(spotLabel)
+    // The note that is being played stays until its bar is over.
+    const now = run && bar >= 0 && run.stages[run.index].prompts[bar % run.stages[run.index].prompts.length]
+    metronome.reprompt(now ? placeAt([now, ...list.filter(x => x !== now)], bar) : list)
     tweakExercise(e.id, { steps })
   }
   return <button className="secondary small note-choice" onClick={change}>{asked === 'natural' ? <><Plus size={15} /> Add sharps and flats</> : 'Natural notes only'}</button>
 }
 
+let markMissed: (() => void) | null = null
+/** Counts each note once its bar is over. "Missed" is optional, and brings the note back a few bars later and first in the next run. */
+function NoteTracker() {
+  const m = useMetronome(), run = m.run!, { trackNotes } = useStore(), [, redraw] = useState(0)
+  type Bar = { stage: number; bar: number; spot: Spot; missed: boolean; at?: number }
+  const now = useRef<Bar>(undefined), before = useRef<Bar>(undefined)
+  const call = (b: Bar): NoteCall => ({ ...b.spot, at: b.at!, missed: b.missed })
+  useEffect(() => {
+    const last = now.current, { prompts } = run.stages[run.index]
+    if (last?.bar === m.bar && last.stage === run.index) return
+    // Only a bar that was followed by the next one was played to its end.
+    const over = last && (m.bar === last.bar + 1 && run.index === last.stage || m.bar === 0 && run.index === last.stage + 1)
+    if (over) { last.at = Date.now(); trackNotes([call(last)]) }
+    before.current = over ? last : undefined
+    const spot = m.bar >= 0 ? spotOf(prompts[m.bar % prompts.length]) : undefined
+    now.current = spot && { stage: run.index, bar: m.bar, spot, missed: false }
+    redraw(n => n + 1)
+  }, [m.bar, run.index])
+  // On the first beat of a bar, a hand that reaches for the button is still thinking of the bar before.
+  const target = m.beat === 0 && before.current ? before.current : now.current
+  const mark = () => {
+    if (!target) return
+    target.missed = !target.missed
+    if (target.at) trackNotes([call(target)])
+    if (target.missed) {
+      const { prompts } = run.stages[run.index], at = Math.max(0, m.bar) % prompts.length, ahead = [...prompts.slice(at), ...prompts.slice(0, at)]
+      metronome.reprompt(placeAt([...ahead.slice(0, 4), spotLabel(target.spot), ...ahead.slice(4)], Math.max(0, m.bar)))
+    }
+    redraw(n => n + 1)
+  }
+  useEffect(() => { markMissed = mark; return () => { markMissed = null } })
+  return <button className="secondary missed" aria-pressed={!!target?.missed} disabled={!target} title="Or press M" onClick={mark}>{target ? `${target.missed ? 'Marked as missed' : 'Missed'}: ${chordLabel(target.spot.note, 'major')} on ${stringNames[target.spot.string]}` : 'Missed it'}</button>
+}
+
+/** Where on the neck the notes of an exercise have been asked for. It shows places, not names, so it gives nothing away. */
+export function NotesMap({ exercise: e }: { exercise: { steps: string } }) {
+  const { data } = useStore(), asked = notesAsked(e.steps)
+  if (!asked) return null
+  const x = (f: number) => 24 + f * 30, y = (s: number) => 12 + (5 - s) * 17, list = spots(asked === 'natural').map(s => ({ s, c: data.notes.find(n => n.note === s.note && n.string === s.string) }))
+  const done = list.filter(l => l.c).length, missed = list.filter(l => l.c?.missed).length
+  return <figure className="notes-map"><figcaption><strong>{done} of {list.length} notes practiced</strong>{missed > 0 && ` · ${missed} missed last time`}</figcaption>
+    <svg viewBox="0 0 372 122" role="img" aria-label={`Neck from the open strings to fret 11. ${done} of ${list.length} notes practiced, ${missed} missed last time.`}>
+      {stringNames.map((n, s) => <line key={n} x1="39" x2="369" y1={y(s)} y2={y(s)} className="string" />)}
+      {Array.from({ length: 12 }, (_, f) => <line key={f} x1={x(f) + 15} x2={x(f) + 15} y1={y(5)} y2={y(0)} className={f ? 'fret' : 'nut'} />)}
+      {stringNames.map((n, s) => <text key={n} x="5" y={y(s) + 4} textAnchor="middle">{'EADGBe'[s]}</text>)}
+      {[3, 5, 7, 9].map(f => <text key={f} x={x(f)} y="118" textAnchor="middle">{f}</text>)}
+      {list.map(({ s, c }) => <g key={s.note + s.string} className={!c ? 'none' : c.missed ? 'miss' : c.count < 3 ? 'some' : 'many'}><title>{`${spotLabel(s)}: ${c ? `practiced ${c.count} ${c.count === 1 ? 'time' : 'times'}${c.missed ? ', missed last time' : ''}` : 'not yet'}`}</title>
+        <circle cx={x(fretOf(s))} cy={y(s.string)} r="6.5" />{c?.missed && <text x={x(fretOf(s))} y={y(s.string) + 3.5} textAnchor="middle">!</text>}</g>)}</svg>
+    <p className="legend"><i className="none" /> Not yet <i className="some" /> 1 or 2 times <i className="many" /> 3 or more <i className="miss" /> Missed</p></figure>
+}
+
 /** Runs the exercise: what to do now, bar by bar, and what comes next. `keys` lets the arrow keys or a pedal change stage. */
 export function Runner({ exercise: e, keys }: { exercise: Tempo; keys?: boolean }) {
-  const m = useMetronome(), run = m.run, [bars, setBars] = useState(savedBars)
+  const { data } = useStore(), m = useMetronome(), run = m.run, [bars, setBars] = useState(savedBars)
   const names = stageLines(parseSteps(e.steps)).map(l => l.parts.find(p => p.tag)!.text)
   if (!names.length) return null
   if (!run) return <div className="runner idle"><div><strong>Click</strong><p>{names.filter((n, i) => n !== names[i - 1]).join(', ')}</p></div>
     <div className="actions"><RunTempo exercise={e} /><NoteChoice exercise={e} />{barsAreOpen(e.steps) && <label className="inline">Each for<select aria-label="Bars in each stage" value={bars} onChange={x => { const n = Number(x.target.value); setBars(n); try { localStorage.setItem(BARS, String(n)) } catch { /* Not remembered next time. */ } }}>{[4, 8, 16, 32].map(n => <option key={n} value={n}>{n} bars</option>)}</select></label>}
-      <button className="primary" onClick={() => runExercise(e)}><Play size={16} /> Run it</button></div></div>
+      <button className="primary" onClick={() => runExercise(e, data.notes)}><Play size={16} /> Run it</button></div></div>
   const { stages, index, hold } = run, stage = stages[index], next = stages[index + 1], bar = Math.max(0, m.bar), prompts = stage.prompts
   return <div className="runner"><div className="runner-head"><span className="eyebrow">Stage {index + 1} of {stages.length}</span><span className="muted">{m.bar < 0 ? 'Count-in' : next && !hold ? `Bar ${Math.min(bar + 1, stage.bars)} of ${stage.bars}` : `Bar ${bar + 1}`}</span></div>
     <h2 aria-live="polite">{stage.drill.name}</h2><p>{stage.text}</p>
     {prompts.length > 0 && <div className="prompt"><strong>{unbroken(prompts[bar % prompts.length])}</strong>{prompts.length > 1 && <span className="muted">Next bar: {unbroken(prompts[(bar + (m.bar < 0 ? 0 : 1)) % prompts.length])}</span>}</div>}
-    <div className="actions center"><RunTempo exercise={e} /><NoteChoice exercise={e} /></div>
+    <div className="actions center"><RunTempo exercise={e} />{notesAsked(e.steps) && <NoteTracker />}<NoteChoice exercise={e} /></div>
     <p className="hint">{!next ? 'This is the last stage. It goes on until you stop.' : hold ? 'It stays on this stage until you let it go on.' : `Then: ${next.drill.name}${next.bpm !== stage.bpm ? ` at ${next.bpm} BPM` : ''}.`}</p>
     <div className="actions center"><button className="secondary" onClick={() => metronome.goTo(index - 1)} disabled={!index}>Back a stage</button><button className="secondary" onClick={() => metronome.goTo(index)}>Repeat</button>
       {next && <button className="secondary" aria-pressed={hold} onClick={() => metronome.holdStage(!hold)}>{hold ? 'Go on by itself' : 'Stay here'}</button>}{next && <button className="secondary" onClick={() => metronome.goTo(index + 1)}>Next stage</button>}
@@ -102,9 +157,10 @@ export function runKey(direction: 1 | -1) {
   metronome.goTo(run.index + direction)
   return true
 }
-/** R repeats the stage, S stays on it. */
+/** R repeats the stage, S stays on it. M marks a note as missed. */
 export function runLetter(key: string) {
   const run = metronome.state.run, k = key.toLowerCase()
+  if (run && k === 'm' && markMissed) { markMissed(); return true }
   if (!run || (k !== 'r' && k !== 's')) return false
   if (k === 'r') metronome.goTo(run.index); else metronome.holdStage(!run.hold)
   return true

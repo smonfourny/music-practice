@@ -1,5 +1,6 @@
 // Validation for everything a client can send. The Worker trusts nothing that has not been through here.
 import { z } from 'zod'
+import { NOTES } from './chords'
 import { modes, ratings } from './domain'
 import { parseScale } from './scales'
 
@@ -52,6 +53,8 @@ export const lessonChangeSchema = z.object({ from: weekSchema.min(1), newId: idS
 export const customChordSchema = z.object({
   name: text(60).min(1), frets: z.array(z.number().int().min(-1).max(24)).length(6), fingers: z.array(z.number().int().min(0).max(4)).length(6),
 }).refine(c => c.frets.some(f => f >= 0), 'Play at least one string')
+
+export const noteCallsSchema = z.object({ calls: z.array(z.object({ note: z.enum(NOTES), string: z.number().int().min(0).max(5), at: z.number().int().min(1).max(5e12), missed: z.boolean() })).min(1).max(500) })
 
 export type ExerciseInput = z.input<typeof exerciseSchema>
 export type LogInput = z.input<typeof logSchema>

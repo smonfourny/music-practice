@@ -470,3 +470,21 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .session-list { list-style: none; margin: 0; padding: 0; }
 .session-list .check { cursor: default; }
 .just-done { display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; margin: 0 0 14px; }
+
+.notes-map { margin: 16px 0 0; max-width: 520px; width: 100%; }
+.notes-map svg { width: 100%; display: block; margin-top: 8px; }
+.notes-map .string, .notes-map .fret { stroke: #c9d1c9; stroke-width: 1; }
+.notes-map .nut { stroke: #262d29; stroke-width: 3; }
+.notes-map text { fill: #5f6961; font: 600 10px var(--display); }
+.notes-map circle { stroke: #7d8f83; stroke-width: 1.5; fill: #fff; }
+.notes-map .some circle { fill: #9cc4ac; stroke: #5c8f72; }
+.notes-map .many circle { fill: #306a57; stroke: #306a57; }
+.notes-map .miss circle { fill: #fbe3cf; stroke: #a8520f; stroke-width: 2; }
+.notes-map .miss text { fill: #8a420b; font-weight: 800; }
+.notes-map .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+.notes-map .legend i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #7d8f83; background: #fff; margin-left: 8px; }
+.notes-map .legend i:first-child { margin-left: 0; }
+.notes-map .legend .some { background: #9cc4ac; border-color: #5c8f72; }
+.notes-map .legend .many { background: #306a57; border-color: #306a57; }
+.notes-map .legend .miss { background: #fbe3cf; border-color: #a8520f; }
+.missed[aria-pressed=true] { background: #fbe3cf; border-color: #a8520f; color: #8a420b; }

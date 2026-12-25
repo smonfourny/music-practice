@@ -1,5 +1,6 @@
 // Runs the real Worker code against a real local D1 database (workerd's SQLite) with the real migrations.
 import { chordChanges, starterExercises, wholePieceSteps } from '../shared/domain'
+import { countCalls, type NoteCount } from '../shared/notes'
 import { scaleShapesExercise } from '../shared/scales'
 import { readdirSync, readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -215,6 +216,16 @@ describe('practice data', () => {
     expect((await a('PUT', '/exercises/e1', exercise())).body.scale).toBe('D|harmonic-minor')
     expect((await a('PUT', '/exercises/e1', exercise({ scale: '' }))).body.scale).toBe('')
     expect((await a('PUT', '/exercises/e1', exercise({ scale: 'D|made-up' }))).status).toBe(400)
+  })
+  it('counts notes as the page does, once each, and for their owner only', async () => {
+    const [u, other] = [await signIn(), await signIn()], call = (note: string, at: number, missed = false) => ({ note, string: 1, at, missed })
+    const sent = [[call('C', 100), call('C#', 110), call('C', 120)], [call('C', 120)], [call('C', 120, true), call('C#', 90, true)]]
+    for (const calls of sent) expect((await u.call('PUT', '/notes', { calls })).status).toBe(200)
+    const sort = (n: any[]) => n.sort((a, b) => a.note.localeCompare(b.note)), notes = sort((await u.call('GET', '/data')).body.notes)
+    expect(notes).toEqual([{ note: 'C', string: 1, count: 2, missed: true, lastAt: 120 }, { note: 'C#', string: 1, count: 1, missed: false, lastAt: 110 }])
+    expect(sort(sent.reduce<NoteCount[]>(countCalls, []))).toEqual(notes)
+    expect((await other.call('GET', '/data')).body.notes).toEqual([])
+    for (const bad of [{ calls: [{ ...call('H', 1) }] }, { calls: [{ ...call('C', 1), string: 6 }] }, { calls: [] }]) expect((await u.call('PUT', '/notes', bad)).status).toBe(400)
   })
   it('gives the supplied exercises that people already have their steps, and leaves the rest alone', async () => {
     const u = await signIn()

@@ -1,5 +1,5 @@
 // Reads the steps of an exercise: what is numbered, what stands apart, and what the metronome can run by itself.
-import { chordLabel, NOTES } from '../shared/chords'
+import { noteOrder, spotLabel, type NoteCount } from '../shared/notes'
 import { scalePrompts } from '../shared/scales'
 import { clampBpm, drills, type Drill } from './metronome'
 
@@ -49,22 +49,15 @@ const plain = (l: Line) => l.parts.map(p => p.text).join('').trim()
 export const notesAsked = (steps: string) => { const l = parseSteps(steps).find(l => isBars(l) && NOTE_BARS.test(plain(l))); return l && (/^natural/i.test(plain(l)) ? 'natural' : 'all') }
 export const askNotes = (steps: string, which: 'natural' | 'all') => steps.replace(/^(\s*bars:\s+)(?:natural|random) notes\s*$/gim, `$1${which === 'natural' ? 'Natural' : 'Random'} notes`)
 
-function shuffle<T>(list: T[], random: () => number) {
-  const a = [...list]
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
-  return a
-}
-/** One note after another, each on all six strings in a mixed order. */
-export const randomNotes = (random: () => number = Math.random, naturals = false) => shuffle(naturals ? NOTES.filter(n => n.length === 1) : NOTES, random).flatMap(n => shuffle(['low E', 'A', 'D', 'G', 'B', 'high E'], random).map(s => `${chordLabel(n, 'major')} on the ${s} string`))
 
-export function stagesOf(steps: string, { bpm, bars = 8, scale }: { bpm: number; bars?: number; scale?: string }, random?: () => number): Stage[] {
+export function stagesOf(steps: string, { bpm, bars = 8, scale, notes = [] }: { bpm: number; bars?: number; scale?: string; notes?: NoteCount[] }, random?: () => number): Stage[] {
   const lines = parseSteps(steps), out: Stage[] = []
   let prompts: string[] = []
   lines.forEach((line, i) => {
     const tag = !line.label && line.parts.find(p => p.tag)?.tag
     if (!tag) return
     const below = lines[i + 1]
-    if (below && isBars(below)) { const all = below.parts.map(p => p.text).join(''); prompts = NOTE_BARS.test(plain(below)) ? randomNotes(random, /natural/i.test(all)) : scalePrompts(all, scale) ?? all.split('|').map(x => x.trim()).filter(Boolean) }
+    if (below && isBars(below)) { const all = below.parts.map(p => p.text).join(''); prompts = NOTE_BARS.test(plain(below)) ? noteOrder(notes, /natural/i.test(all), random).map(spotLabel) : scalePrompts(all, scale) ?? all.split('|').map(x => x.trim()).filter(Boolean) }
     out.push({ drill: tag.drill, text: stageText(line), prompts, bars: tag.bars ?? (prompts.length > 1 ? prompts.length : bars), bpm: clampBpm((tag.bpm ?? bpm) + (tag.up ?? 0)) })
   })
   return out

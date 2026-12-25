@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Archive, ArchiveRestore, ExternalLink, Pause, Pencil, Play, Plus } from 'lucide-react'
 import { isRestDay, isWhole, nextPracticeDay, phase, resumeDates, type Exercise, type Link, type Log, type Piece } from '../shared/domain'
 import { metronome } from './metronome'
-import { Runner, Steps } from './metronome-view'
+import { NotesMap, Runner, Steps } from './metronome-view'
 import { TempoChart } from './charts'
 import { ChordStrip } from './chords'
 import { AddDialog } from './add'
@@ -53,7 +53,7 @@ export function ExercisePage({ id }: { id: string }) {
   const logs = data.logs.filter(l => l.exerciseId === id), total = logs.reduce((n, l) => n + (l.minutes ?? 0), 0), piece = data.pieces.find(p => p.id === e.pieceId)
   const rated = [...logs].reverse().filter(l => l.startRating ?? l.rating).slice(-14)
   // The fretboard is what people open a scale for, so it comes first.
-  const practice = <Panel title="How to practice it" side={<button className="subtle" onClick={() => setEditing(true)}>{e.steps ? 'Edit' : 'Add steps'}</button>}><div className="pad">{e.steps && <Runner exercise={e} keys />}<ExerciseScale exercise={e} keys />{e.steps ? <Steps exercise={e} /> : <p className="hint">Nothing here yet. Write down what to play, how to know that you have it, and how to make it easier or harder.</p>}</div></Panel>
+  const practice = <Panel title="How to practice it" side={<button className="subtle" onClick={() => setEditing(true)}>{e.steps ? 'Edit' : 'Add steps'}</button>}><div className="pad">{e.steps && <Runner exercise={e} keys />}<ExerciseScale exercise={e} keys />{e.steps ? <><Steps exercise={e} /><NotesMap exercise={e} /></> : <p className="hint">Nothing here yet. Write down what to play, how to know that you have it, and how to make it easier or harder.</p>}</div></Panel>
   return <><a className="back" href="#/exercises">← Exercises</a>
     <PageHead title={e.name} sub={[category?.name, e.subcategory, !isWhole(e) && piece?.name].filter(Boolean).join(' · ')}>
       <button className="primary" onClick={() => setLog('new')}><Plus size={17} /> Log practice</button>{!isWhole(e) && !e.archived && <a className="secondary" href={'#/spot/' + e.id}>Drill it</a>}<button className="secondary" onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>

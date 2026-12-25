@@ -2,11 +2,12 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { localDate, type Category, type ChordStatus, type CustomChord, type DayPlan, type Exercise, type Log, type Piece, type Settings } from '../shared/domain'
 import type { Lesson, LessonDay } from '../shared/lessons'
+import { countCalls, type NoteCall, type NoteCount } from '../shared/notes'
 import type { ExerciseInput, LogInput } from '../shared/schema'
 
 export type Data = {
   user: { email: string; name: string }; settings: Settings
-  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; chordStatus: Record<string, ChordStatus>; lessons: Lesson[]; logs: Log[]
+  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; chordStatus: Record<string, ChordStatus>; lessons: Lesson[]; logs: Log[]; notes: NoteCount[]
   /** Only there for an account that may use the AI review. */
   aiReview?: true
 }
@@ -22,6 +23,13 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return out
 }
 
+// Notes that were called wait in this browser until the account has them, so a lost connection loses none.
+const CALLS = 'practice-room-note-calls'
+function unsentCalls(user: string): NoteCall[] {
+  try { const s = JSON.parse(localStorage.getItem(CALLS) ?? 'null') as { user: string; calls: NoteCall[] } | null; return s?.user === user ? s.calls : [] } catch { return [] }
+}
+const keepCalls = (user: string, calls: NoteCall[]) => { try { if (calls.length) localStorage.setItem(CALLS, JSON.stringify({ user, calls: calls.slice(-500) })); else localStorage.removeItem(CALLS) } catch { /* They count until the page closes. */ } }
+
 async function loadAll(): Promise<Data> {
   const logs: Log[] = []
   const [data] = await Promise.all([
@@ -33,7 +41,7 @@ async function loadAll(): Promise<Data> {
       }
     })(),
   ])
-  return { ...data, logs: sortLogs(logs) }
+  return { ...data, logs: sortLogs(logs), notes: countCalls(data.notes, unsentCalls(data.user.email)) }
 }
 const sortLogs = (logs: Log[]) => logs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
 const upsert = <T extends { id: string }>(list: T[], item: T) => (list.some(x => x.id === item.id) ? list.map(x => (x.id === item.id ? item : x)) : [...list, item])
@@ -83,6 +91,20 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
   /** Changes to exercises that wait a moment, so that a row of quick ones is saved once. */
   const waiting = useRef(new Map<string, { change: Partial<ExerciseInput>; timer: ReturnType<typeof setTimeout> }>())
 
+  const user = initial.user.email, unsent = useRef<NoteCall[]>(null), sending = useRef<ReturnType<typeof setTimeout>>(undefined)
+  unsent.current ??= unsentCalls(user)
+  const sendCalls = useCallback((wait: number) => {
+    clearTimeout(sending.current)
+    sending.current = setTimeout(async () => {
+      const calls = unsent.current!
+      if (!calls.length) return
+      if (!await run(() => api('PUT', '/notes', { calls }), true)) return sendCalls(30_000)
+      unsent.current = unsent.current!.filter(c => !calls.includes(c)); keepCalls(user, unsent.current)
+      if (unsent.current.length) sendCalls(0)
+    }, wait)
+  }, [run, user])
+  useEffect(() => { sendCalls(0); return () => clearTimeout(sending.current) }, [sendCalls])
+
   const actions = useMemo(() => {
     const mergeExercises = (d: Data, changed: Exercise[]) => ({ ...d, exercises: changed.reduce(upsert, d.exercises) })
     const day = (date: string): DayPlan => latest.current.days.find(p => p.date === date) ?? { date, order: [], added: [], skipped: [] }
@@ -108,6 +130,12 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
         setData(d => mergeExercises(d, [saved]))
         return saved
       }),
+      /** Counts notes that an exercise called. They are sent a few seconds later, together. */
+      trackNotes: (calls: NoteCall[]) => {
+        unsent.current = [...unsent.current!.filter(c => !calls.some(n => n.at === c.at)), ...calls]; keepCalls(user, unsent.current)
+        setData(d => ({ ...d, notes: countCalls(d.notes, calls) }))
+        sendCalls(4000)
+      },
       /** Shows a small change at once and saves it shortly after, for a button that is pressed again and again. */
       tweakExercise: (id: string, change: Pick<Partial<ExerciseInput>, 'bpm' | 'steps'>) => {
         const show = (d: Data): Data => ({ ...d, exercises: d.exercises.map(e => (e.id === id ? { ...e, ...change } as Exercise : e)) })
@@ -167,7 +195,7 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
       signOut: () => run(async () => { await api('POST', '/auth/logout'); onSignedOut() }),
       deleteAccount: () => run(async () => { await api('DELETE', '/account'); onSignedOut() }),
     }
-  }, [run, refresh, onSignedOut])
+  }, [run, refresh, onSignedOut, sendCalls, user])
   return { data, toast, ...actions }
 }
 
