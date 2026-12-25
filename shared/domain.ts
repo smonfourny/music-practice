@@ -1,4 +1,5 @@
 // Pure practice logic shared by the browser and the Worker. No I/O here.
+import { jazzExercises } from './jazz'
 
 export const ratings = ['struggled', 'needs-work', 'comfortable', 'solid'] as const
 export type Rating = (typeof ratings)[number]
@@ -410,6 +411,7 @@ export const readyMade = [
     larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')]),
   starter('Major scale in arpeggios', 'scales', 'Arpeggios', 'Play the seventh chord that belongs to each note of the scale.', 5, 80, 'spaced', [
     larsen('Diatonic arpeggios', 'https://jenslarsen.nl/diatonic-arpeggios-use-practice/'), larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')]),
+  ...jazzExercises,
 ]
 /** The first practice day after today on which nothing else is started, so that new material arrives one at a time. */
 export function quietDay(exercises: Exercise[], today: string, rest: (d: string) => boolean): string {

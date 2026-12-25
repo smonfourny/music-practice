@@ -44,6 +44,8 @@ export function ExercisesPage() {
 /** The exercises that come with the app. A new one can join today, or wait for a day on which nothing else is new. */
 function ReadyMadeDialog({ onClose }: { onClose: () => void }) {
   const { data, save, saveExercise, say } = useStore(), today = useToday(), [busy, setBusy] = useState('')
+  // What is not in the library yet comes first. The order stays put while exercises are added.
+  const [list] = useState(() => { const has = (e: { name: string }) => data.exercises.some(x => x.name === e.name); return [...readyMade.filter(e => !has(e)), ...readyMade.filter(has)] })
   const home = (id: string) => data.categories.find(c => c.id === id) ?? data.categories.find(c => !c.archived)
   const later = quietDay(data.exercises, today, d => isRestDay(d, data.settings, data.days.find(p => p.date === d)))
   const add = async (e: (typeof readyMade)[number], day: string) => {
@@ -57,7 +59,7 @@ function ReadyMadeDialog({ onClose }: { onClose: () => void }) {
     setBusy('')
   }
   return <Dialog title="Ready-made exercises" onClose={onClose}><p>Each one comes with steps, and with a metronome that runs them. Start one today, or later, on the next day without other new material. Once added, an exercise is yours to edit.</p>
-    <div className="ready">{readyMade.map(e => { const own = data.exercises.find(x => x.name === e.name); return <div className="simple-row" key={e.name}><div className="grow"><strong>{e.name}</strong><p>{e.objective}</p><p className="detail"><Dot category={home(e.category)} />{[home(e.category)?.name, `${e.minutes} min`].filter(Boolean).join(' · ')}</p></div>
+    <div className="ready">{list.map(e => { const own = data.exercises.find(x => x.name === e.name); return <div className="simple-row" key={e.name}><div className="grow"><strong>{e.name}</strong><p>{e.objective}</p><p className="detail"><Dot category={home(e.category)} />{[home(e.category)?.name, `${e.minutes} min`].filter(Boolean).join(' · ')}</p></div>
       {own ? <a className="secondary small" href={'#/exercises/' + own.id} aria-label={'Open ' + e.name}>Open</a> : <div className="actions"><button className="primary small" disabled={!!busy} aria-label={`Start ${e.name} today`} onClick={() => void add(e, today)}>Start today</button><button className="secondary small" disabled={!!busy} aria-label={`Start ${e.name} later`} onClick={() => void add(e, later)}>{showDate(later, { weekday: 'short', month: 'short', day: 'numeric' })}</button></div>}</div> })}</div></Dialog>
 }
 
