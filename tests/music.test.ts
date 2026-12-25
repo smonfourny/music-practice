@@ -141,6 +141,15 @@ describe('exercise steps', () => {
     expect([barsAreOpen(steps('Internal pulse')), barsAreOpen(steps('A major scale'))]).toEqual([true, false])
     expect(stagesOf(wholePieceSteps, { bpm: 80 })).toEqual([])
   })
+  it('says what to play in a few labels, and what to do in each stage without its pattern', () => {
+    for (const steps of [...readyMade.filter(e => e.steps.startsWith('Play: ')).map(e => e.steps), wholePieceSteps]) {
+      const labels = parseSteps(steps).filter(l => l.label && l.label !== 'Bars').map(l => [l.label, l.parts.map(p => p.text).join('')])
+      expect(labels.map(l => l[0])).toEqual(steps === wholePieceSteps ? ['Play', 'Goal'] : ['Play', 'Goal', 'Easier', 'Harder'])
+      for (const [label, text] of labels) expect(text!.length, `${label}: ${text}`).toBeLessThanOrEqual(110)
+    }
+    expect(run('Internal pulse')[1].text).toBe('Clicks on 2 and 4 only. Keep strumming all four.')
+    expect(stagesOf('Play it with the [Backbeat].', { bpm: 60 })[0].text).toBe('Play it with the backbeat.')
+  })
   it('leaves no pattern misspelled in a supplied text, and keeps unknown brackets as text', () => {
     for (const e of readyMade) expect(parseSteps(e.steps).flatMap(l => l.parts).filter(p => !p.tag && /[[\]]/.test(p.text)), e.name).toEqual([])
     expect(parseSteps('Play [softly] with [Backbeat, 3 cats]')).toEqual([{ label: undefined, parts: [{ text: 'Play ' }, { text: '[softly]' }, { text: ' with ' }, { text: '[Backbeat, 3 cats]' }] }])

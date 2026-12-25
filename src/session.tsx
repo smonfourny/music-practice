@@ -137,7 +137,6 @@ function Setup({ start }: { start: (s: Session) => void }) {
       <span>{b.kind === 'break' ? (b.long ? 'Break' : 'Short pause') : data.exercises.find(e => e.id === b.exerciseId)?.name}{b.kind === 'work' && b.parts > 1 && <small> {b.part} of {b.parts}</small>}</span><span className="muted">{clock(b.seconds)}</span></li>)}</ol></Panel>}</>
 }
 
-const HowTo = ({ exercise: e }: { exercise: Exercise }) => <details className="learning" open><summary>How to practice it</summary><Steps exercise={e} /></details>
 
 /** A drill may run past the end of its block, but a forgotten screen should not log an hour. */
 const DRILL_OVERTIME = 600
@@ -243,7 +242,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
       <button className="primary next-button" onClick={begin}><Play size={30} /> {number === 1 ? 'Begin' : 'Next'}</button>
       <p className="hint">The clock is stopped. Press Space, the right arrow or a page-turner pedal when you are ready.</p>
       {next && <p className="hint">After this: {next.name}</p>}
-    </div><div className="session-tools">{work?.steps && <HowTo exercise={work} />}<ChordStrip refs={work?.chords ?? []} /><button className="subtle flush" onClick={() => drop(block.exerciseId)}>Leave this exercise out</button></div></Panel>
+    </div><div className="session-tools">{work?.steps && <Steps exercise={work} />}<ChordStrip refs={work?.chords ?? []} /><button className="subtle flush" onClick={() => drop(block.exerciseId)}>Leave this exercise out</button></div></Panel>
     : s.drill && work ? <Panel><DrillView name={work.name} drill={s.drill} onChange={setDrill} onDone={endDrill} />
       <div className="session-tools"><p className="hint center">{remaining > 0 ? `${clock(remaining)} left for this exercise` : 'The time is up. Finish the drill, then the session goes on.'}</p>
         <div className="actions center"><button className="secondary" onClick={toggle}>{s.since ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}</button><button className="subtle flush" onClick={endDrill}>Stop the drill</button></div>
@@ -264,7 +263,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
         <p className="hint hide-small">{run ? 'While the metronome runs the exercise, the right arrow or pedal goes to the next stage and the left one goes back. R repeats, S stays, Space pauses.' : <>Space pauses. The right arrow or a page-turner pedal goes on; the left one pauses. H marks a hard spot, to name at the end.</>}</p>
       </div>
       {work && block.kind === 'work' && <div className="session-tools">
-        {work.steps && <HowTo exercise={work} />}
+        {work.steps && <Steps exercise={work} />}
         {asksFirst && <><RatingPicker label="Play it once, cold. How was that first try?" value={s.first[work.id] ?? undefined} onChange={rate} /><p className="hint hide-small">Or press 1 to 4. You can also fill it in at the end.</p></>}
         {canVary(work) && <p className="hint"><strong>Vary it:</strong> {variations[(s.index + work.name.length) % variations.length]}</p>}
         <ChordStrip refs={work.chords} />

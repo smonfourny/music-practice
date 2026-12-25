@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Minus, Play, Plus, Square } from 'lucide-react'
 import { accents, applyDrill, drillOf, drills, MAX_BPM, metronome, MIN_BPM, tapError, tapStats, tapTempo, useMetronome, type Accent, type MetronomeConfig, type Placement } from './metronome'
-import { barsAreOpen, isBars, parseSteps, stageLines, stagesOf, type Line, unbroken } from './steps'
+import { barsAreOpen, isBars, isPlay, parseSteps, stageLines, stagesOf, type Line, unbroken } from './steps'
 import { scaleKey, scaleLetter } from './scale-keys'
 import { PageHead, Panel, useAwake, useKeys } from './ui'
 
@@ -38,8 +38,10 @@ export function Steps({ exercise: e }: { exercise: { steps: string; bpm?: number
       onClick={() => (on ? metronome.stop() : stage >= 0 ? runExercise(e, stage) : metronome.startDrill(drill.set, (bpm ?? e.bpm ?? m.config.bpm) + up))}>{on ? <Square size={12} /> : <Play size={12} />} {p.text}</button>
   })
   const steps = lines.filter(l => !l.label)
-  return <div className="steps"><ol>{steps.map((l, i) => { const below = lines[lines.indexOf(l) + 1]; return <li key={i}>{show(l)}{below && isBars(below) && <small>{below.parts[0]?.text.includes('|') ? 'The screen shows what to play in each bar.' : <>In each bar: {show(below)}</>}</small>}</li> })}</ol>
-    {lines.filter(l => l.label && !isBars(l)).map((l, i) => <p key={i}><strong>{l.label}:</strong> {show(l)}</p>)}</div>
+  const labels = lines.filter(l => l.label && !isBars(l)), numbered = steps.length > 0 && <ol>{steps.map((l, i) => { const below = lines[lines.indexOf(l) + 1]; return <li key={i}>{show(l)}{below && isBars(below) && <small>{below.parts[0]?.text.includes('|') ? 'Shown bar by bar.' : <>In each bar: {show(below)}</>}</small>}</li> })}</ol>
+  // The name of a label is lower case in some older texts.
+  const table = labels.length > 0 && <dl>{labels.map((l, i) => <div key={i}><dt>{l.label!.charAt(0).toUpperCase() + l.label!.slice(1)}</dt><dd>{show(l)}</dd></div>)}</dl>
+  return <div className="steps">{lines.some(isPlay) ? <>{table}{numbered && <details><summary>Details</summary>{numbered}</details>}</> : <>{numbered}{table}</>}</div>
 }
 
 /** Runs the exercise: what to do now, bar by bar, and what comes next. `keys` lets the arrow keys or a pedal change stage. */
@@ -47,7 +49,7 @@ export function Runner({ exercise: e, keys }: { exercise: { steps: string; bpm?:
   const m = useMetronome(), run = m.run, [bars, setBars] = useState(savedBars)
   const names = stageLines(parseSteps(e.steps)).map(l => l.parts.find(p => p.tag)!.text)
   if (!names.length) return null
-  if (!run) return <div className="runner idle"><div><strong>Let the metronome run it</strong><p>{names.length > 1 ? `${names.length} stages: ${names.join(', then ')}.` : 'It says what to play in each bar.'}</p></div>
+  if (!run) return <div className="runner idle"><div><strong>Click</strong><p>{names.filter((n, i) => n !== names[i - 1]).join(', ')}</p></div>
     <div className="actions">{barsAreOpen(e.steps) && <label className="inline">Each for<select aria-label="Bars in each stage" value={bars} onChange={x => { const n = Number(x.target.value); setBars(n); try { localStorage.setItem(BARS, String(n)) } catch { /* Not remembered next time. */ } }}>{[4, 8, 16, 32].map(n => <option key={n} value={n}>{n} bars</option>)}</select></label>}
       <button className="primary" onClick={() => runExercise(e)}><Play size={16} /> Run it</button></div></div>
   const { stages, index, hold } = run, stage = stages[index], next = stages[index + 1], bar = Math.max(0, m.bar), prompts = stage.prompts
@@ -90,11 +92,11 @@ export function MiniMetronome({ bpm }: { bpm?: number }) {
     <button className="secondary small" onClick={metronome.toggle}>{m.running ? 'Stop' : 'Start'}</button></div></div>
 }
 
-const pulseSteps = `Hold one easy chord, or mute the strings with your left hand. Strum once on every beat, whatever the click does.
+const pulseSteps = `Play: strum one chord on every beat, whatever the click does.
+Goal: eight bars with every click exactly on your strum.
+Easier: another drill, or a faster tempo. Shorter gaps are easier.
 Pick a drill below and press Start. One bar of count-in shows you where beat 1 is.
-Tap your foot on every beat and count aloud, also when nothing sounds.
-Got it when: the clicks land exactly on your strums for eight bars, and you never have to rush or wait for them.
-If you lose it: go back to an easier drill. A slower tempo makes the gaps longer, and that is harder.`
+Tap your foot on every beat and count aloud, also when nothing sounds.`
 
 export function MetronomePage({ start }: { start?: number }) {
   const m = useMetronome(), c = m.config

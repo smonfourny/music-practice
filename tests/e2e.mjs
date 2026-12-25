@@ -358,6 +358,8 @@ try {
   await step('the metronome runs an exercise stage by stage', async () => {
     const ids = await page.evaluate(async () => Object.fromEntries((await (await fetch('/api/data')).json()).exercises.map(e => [e.name, e.id])))
     await go(page, 'exercises/' + ids['Internal pulse']); await page.getByRole('heading', { name: 'How to practice it' }).waitFor(); await shot(page, 'steps')
+    // The labels are there at once, and the steps when they are asked for.
+    const detail = page.getByText('one click per bar, on 1', { exact: false }); assert.equal(await detail.isVisible(), false); await page.getByText('Details', { exact: true }).click(); await detail.waitFor(); await shot(page, 'steps-details')
     // Fast and short, to see the change of stage happen by itself.
     await page.evaluate(id => fetch('/api/data').then(r => r.json()).then(d => { const e = d.exercises.find(x => x.id === id); return fetch('/api/exercises/' + id, { method: 'PUT', body: JSON.stringify({ ...e, bpm: 400 }) }) }), ids['Internal pulse'])
     await page.reload(); await page.getByLabel('Bars in each stage').selectOption('4'); await page.getByRole('button', { name: 'Run it' }).click()

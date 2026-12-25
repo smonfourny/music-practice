@@ -8,7 +8,7 @@ export type Line = { label?: string; parts: Part[] }
 /** A stretch of the exercise with one metronome pattern. `prompts` has one entry for each bar, and starts over at its end. */
 export type Stage = { drill: Drill; text: string; bars: number; bpm: number; prompts: string[] }
 
-const LABEL = /^(bars|got it when|easier|harder|if you lose it|tip|goal|note):\s+/i
+const LABEL = /^(play|bars|got it when|easier|harder|if you lose it|tip|goal|note):\s+/i
 function tagOf(inside: string): Tag | undefined {
   const [name, ...options] = inside.split(',').map(x => x.trim()), drill = drills.find(d => d.name.toLowerCase() === name.toLowerCase())
   if (!drill) return
@@ -30,9 +30,17 @@ export const parseSteps = (steps: string): Line[] => steps.split('\n').map(l => 
 })
 /** Keeps a string and its frets, such as "Low E 8 10", on one line when a prompt wraps. */
 export const unbroken = (prompt: string) => prompt.replace(/\b(low|high) (?=E\b)/gi, '$1\u00a0').replace(/ (?=\d)/g, '\u00a0')
+/** What to play, in a few words. An exercise that says this keeps its numbered steps out of the way. */
+export const isPlay = (l: Line) => l.label?.toLowerCase() === 'play'
 export const isBars = (l: Line) => l.label?.toLowerCase() === 'bars'
 /** The numbered lines that name a pattern. Their order is the order of the stages. */
 export const stageLines = (lines: Line[]) => lines.filter(l => !l.label && l.parts.some(p => p.tag))
+
+/** What to do in a stage. The pattern has its own heading, so a line that opens with it goes on after it. */
+function stageText({ parts }: Line) {
+  const text = (parts[0].tag ? parts.slice(1) : parts).map(p => p.tag ? p.tag.drill.name.toLowerCase() : p.text).join('').replace(/^[\s:.]+/, '')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
 
 function shuffle<T>(list: T[], random: () => number) {
   const a = [...list]
@@ -50,7 +58,7 @@ export function stagesOf(steps: string, { bpm, bars = 8 }: { bpm: number; bars?:
     if (!tag) return
     const below = lines[i + 1]
     if (below && isBars(below)) { const all = below.parts.map(p => p.text).join(''); prompts = /^random notes$/i.test(all.trim()) ? randomNotes(random) : all.split('|').map(x => x.trim()).filter(Boolean) }
-    out.push({ drill: tag.drill, text: line.parts.map(p => p.tag ? p.tag.drill.name.toLowerCase() : p.text).join(''), prompts, bars: tag.bars ?? (prompts.length > 1 ? prompts.length : bars), bpm: clampBpm((tag.bpm ?? bpm) + (tag.up ?? 0)) })
+    out.push({ drill: tag.drill, text: stageText(line), prompts, bars: tag.bars ?? (prompts.length > 1 ? prompts.length : bars), bpm: clampBpm((tag.bpm ?? bpm) + (tag.up ?? 0)) })
   })
   return out
 }

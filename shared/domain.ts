@@ -281,21 +281,22 @@ export const defaultCategories: Category[] = [
 ]
 
 /**
- * How to do an exercise: one step on each line. A line that opens with a known label and a colon, such as `Harder:`,
- * stands apart from the numbered ones. A metronome pattern in brackets makes its line a stage that the metronome can
+ * How to do an exercise. Lines that open with a known label and a colon are read at a glance, so they hold a few words:
+ * `Play:`, `Goal:`, `Easier:`, `Harder:`. The other lines are numbered steps, folded away when there is a `Play:`. A metronome pattern in brackets makes its line a stage that the metronome can
  * run, `[Backbeat, 8 bars, +5 BPM]`, and a `Bars:` line below it says what to play in each bar. See src/steps.ts.
- * Changing a text here does not reach copies that people already have. Migration 0005 brought these to them.
+ * Changing a text here does not reach copies that people already have. Migrations 0005 and 0009 brought these to them.
  */
 const howTo: Record<string, string> = {
-  'Chromatic warm-up': `Put your index finger on fret 5 of the low E string and give each finger its own fret: index 5, middle 6, ring 7, little finger 8.
-Start the [Steady click] and play 5, 6, 7, 8, one note on each click. Pick down, up, down, up. Take a new string in every bar, and come back playing 8, 7, 6, 5.
+  'Chromatic warm-up': `Play: 5 6 7 8 on every string, one finger per fret. Then back, 8 7 6 5.
+Goal: even, equally loud notes and loose hands.
+Easier: start at fret 7 or 9, or slow down.
+Harder: two notes per click, or finger order 1 3 2 4.
+Index finger on fret 5, middle on 6, ring on 7, little finger on 8.
+[Steady click]: one note per click, picking down, up. A new string every bar.
 Bars: Low E: 5 6 7 8 | A: 5 6 7 8 | D: 5 6 7 8 | G: 5 6 7 8 | B: 5 6 7 8 | High E: 5 6 7 8 | High E: 8 7 6 5 | B: 8 7 6 5 | G: 8 7 6 5 | D: 8 7 6 5 | A: 8 7 6 5 | Low E: 8 7 6 5
-Play a second round a little faster: [Steady click, +4 BPM].
-Play a third round, if your hands are still loose: [Steady click, +8 BPM].
-Keep your fingers close to the strings, and press only as hard as the note needs. If a hand or shoulder tightens, stop and shake it out.
-Got it when: every note is equally loud and lasts until the next one, and your hands still feel loose.
-Easier: start at fret 7 or 9, where the frets are closer together, or slow down.
-Harder: play two notes on each click, or change the finger order to index, ring, middle, little.`,
+[Steady click, +4 BPM]: the same, a little faster.
+[Steady click, +8 BPM]: once more, if your hands are loose.
+Keep your fingers close to the strings. If a hand or shoulder tightens, stop and shake it out.`,
   'A major scale': `Put your middle finger on fret 5 of the low E string. That is A, and your index finger covers fret 4.
 Learn the frets without a click, from low to high: low E 5 7, A 4 5 7, D 4 6 7, G 4 6 7, B 5 7, high E 4 5.
 Start the [Steady click, 16 bars] and play one note on each click, up and back down, twice. Pick strictly down, up, down, up, also when you change strings.
@@ -305,41 +306,45 @@ And again: [Steady click, 16 bars, +10 BPM].
 Got it when: you can go up and down twice without a stop, and nobody could hear where you change strings.
 Easier: learn the lowest three strings first, then add one string at a time.
 Harder: say each note name as you play it, or start from a note other than A.`,
-  'Internal pulse': `Hold one easy chord, such as Em, or rest your left hand on the strings to mute them. You strum once on every beat, all the way through.
-Start with the [Steady click]. Tap your foot and count "1, 2, 3, 4" aloud with it.
-Then the [Backbeat]: you only hear beats 2 and 4. Keep your foot and your strumming on all four.
-Next, the [Downbeat only]: one click at the start of each bar. You supply 2, 3 and 4.
-Last, [Every other downbeat]: one click every two bars.
-Got it when: each click lands exactly on your strum, and you never have to rush or wait for it. If you are early, you are rushing. If you are late, you are dragging.
-If you lose it: go back one stage. A slower tempo makes this harder, because the gaps get longer.
-Harder: try [Vanishing bars], [Random gaps] or [Offbeats].`,
-  'Eighth-note rhythm': `Mute the strings with your left hand.
-Count aloud before you play, with the [Steady click, 2 bars]: "1 and 2 and 3 and 4 and". Your foot goes down on the numbers and up on every "and".
-Strum with the count for [Steady click, 8 bars]: down on the numbers, up on every "and". Your hand swings like your foot and never stops.
-Leave some strums out for [Steady click, 8 bars], but keep the hand swinging past the strings. Play down, down up, up, down up.
+  'Internal pulse': `Play: strum one chord on every beat, without stopping. The clicks get fewer, and you keep the beat.
+Goal: every click lands exactly on your strum.
+Easier: go back a stage, or speed up. Shorter gaps are easier.
+Harder: [Vanishing bars], [Random gaps] or [Offbeats].
+Hold an easy chord, such as Em, or mute the strings. Tap your foot on all four beats.
+[Steady click]: strum with every click and count "1, 2, 3, 4" aloud.
+[Backbeat]: clicks on 2 and 4 only. Keep strumming all four.
+[Downbeat only]: one click per bar, on 1. You supply 2, 3 and 4.
+[Every other downbeat]: one click every two bars.
+If your strum comes before the click, you are rushing. If it comes after, you are dragging.`,
+  'Eighth-note rhythm': `Play: down on the numbers, up on every "and". Then leave some strums out.
+Goal: count aloud while you play, and your hand never stops.
+Easier: keep all the strums, or slow down.
+Harder: leave out other strums to make your own pattern.
+Mute the strings with your left hand.
+[Steady click, 2 bars]: only count, "1 and 2 and 3 and 4 and". Foot down on the numbers, up on "and".
+[Steady click, 8 bars]: strum down on the numbers, up on "and".
+[Steady click, 8 bars]: leave some out, but keep the hand moving. Down, down up, up, down up.
 Bars: 1, 2 and, (3) and, 4 and
-Hold a chord and play the same pattern for [Steady click, 16 bars]. Change between two chords, one bar each.
+[Steady click, 16 bars]: the same pattern with two chords, one bar each.
 Bars: First chord | Second chord
-Keep going with the [Backbeat, 16 bars]: the click is now only on 2 and 4.
-Got it when: you can count aloud while you play, and your hand never stops.
-Easier: stay on the full pattern with nothing left out, or slow down.
-Harder: make up a pattern of your own by leaving out other strums.`,
-  'Notes on the fretboard': `Each note is once on every string within the first 12 frets. For C that is low E 8, A 3, D 10, G 5, B 1, high E 8.
-Use landmarks instead of counting up. At fret 12 each string repeats its open note. From the low E or A string, the same note is two strings over and two frets up.
-Start the [Steady click, 60 BPM]. Each bar names a note and a string. Find it, play it and say its name before the bar is over.
+[Backbeat, 16 bars]: the same, with clicks on 2 and 4 only.`,
+  'Notes on the fretboard': `Play: find the note on the string that is named, and say it aloud.
+Goal: six in a row in time, without counting frets.
+Easier: slow down.
+Harder: speed up, or find each note in two places.
+[Steady click, 60 BPM]: a new note and string in every bar.
 Bars: Random notes
-Got it when: you find six in a row in time, without counting frets.
-Easier: slow the metronome down, so that each bar lasts longer.
-Harder: speed it up, or find the note in two places in each bar.`,
-  'Blues guide tones': `Guide tones are the third and seventh of each chord, the two notes that tell the ear which chord it is. This is a 12-bar blues in A, on the D and G strings.
-Learn the three shapes: A7 is D string 5 and G string 6. D7 is D string 4 and G string 5. E7 is D string 6 and G string 7.
-Start the [Steady click, 12 bars, 80 BPM] and play both notes together on beat 1 of every bar.
+Every string has each note once in the first 12 frets. C is low E 8, A 3, D 10, G 5, B 1, high E 8.
+Landmarks: fret 12 is the open note again. From the low E or A string, the same note is two strings over and two frets up.`,
+  'Blues guide tones': `Play: a 12-bar blues in A, using only the third and seventh of each chord.
+Goal: you hear the chords change in your solo, without a backing track.
+Easier: only the note on the G string.
+Harder: arrive half a beat early, or change key.
+A7 is D 5 and G 6. D7 is D 4 and G 5. E7 is D 6 and G 7.
+[Steady click, 12 bars, 80 BPM]: both notes together on beat 1.
 Bars: A7: D 5, G 6 | A7: D 5, G 6 | A7: D 5, G 6 | A7: D 5, G 6 | D7: D 4, G 5 | D7: D 4, G 5 | A7: D 5, G 6 | A7: D 5, G 6 | E7: D 6, G 7 | D7: D 4, G 5 | A7: D 5, G 6 | A7: D 5, G 6
-Play single notes for [Steady click, 24 bars, 80 BPM]. Do what you like in between, but land on a guide tone whenever the chord changes.
-Improvise over the [Backbeat, 24 bars, 80 BPM], as if it were your drummer, and keep landing on those notes.
-Got it when: you can hear the chords change in your solo, even without a backing track.
-Easier: use only the note on the G string.
-Harder: arrive half a beat early, find the same notes on other strings, or change key.`,
+[Steady click, 24 bars, 80 BPM]: single notes. Land on one of the two at every chord change.
+[Backbeat, 24 bars, 80 BPM]: improvise, and keep landing on them.`,
   'Major scale in thirds': `This uses the A major scale from fret 4 to 7. Low E 5 7, A 4 5 7, D 4 6 7, G 4 6 7, B 5 7, high E 4 5.
 A third skips one scale note: A to C♯, B to D, C♯ to E. Say the note names as you play. Knowing them matters more than speed.
 Play every third upward with the [Steady click, 16 bars]: two notes on each click, up through the scale and back down.
@@ -362,40 +367,44 @@ Bars: Amaj7: A C♯ E G♯ | Bm7: A F♯ D B | C♯m7: C♯ E G♯ B | Dmaj7: C�
 Got it when: the chords follow each other without a gap, and you can name each one as you play it.
 Easier: play only the first three notes of each chord and rest on the fourth click.
 Harder: play two notes on each click, change the order of the notes, or mix one arpeggio into a line of scale notes.`,
-  'Sixteenth-note rhythm': `Mute the strings with your left hand.
-Count aloud with the [Steady click, 2 bars]: "1 e and a, 2 e and a, 3 e and a, 4 e and a". That is four even parts in each beat.
-Strum all of them for [Steady click, 8 bars]: down on the number, up on "e", down on "and", up on "a". Make small movements from the wrist.
-Leave out every "e" for [Steady click, 16 bars], but keep the hand moving. You play down, down up on each beat.
+  'Sixteenth-note rhythm': `Play: four even strums per beat, down up down up. Then leave out every "e".
+Goal: evenly spaced strums, and a hand that never slows down.
+Easier: slow down until you can say the count.
+Harder: a new chord every bar, or leave out other strums.
+Mute the strings with your left hand.
+[Steady click, 2 bars]: only count, "1 e and a, 2 e and a, 3 e and a, 4 e and a".
+[Steady click, 8 bars]: strum all of them. Small movements from the wrist.
+[Steady click, 16 bars]: leave out every "e", but keep the hand moving. Down, down up on each beat.
 Bars: 1 and a, 2 and a, 3 and a, 4 and a
-Hold a chord and keep the pattern going over the [Backbeat, 16 bars].
-Got it when: all the strums are evenly spaced, and your hand moves at the same speed when it misses the strings.
-Easier: slow down until the count is comfortable to say.
-Harder: change chords every bar, or leave out other strums.`,
-  'Triplet rhythm': `Mute the strings with your left hand.
-Count aloud with the [Steady click, 2 bars]: "1 and a, 2 and a, 3 and a, 4 and a", with three even parts in each beat.
-Strum all of them for [Steady click, 16 bars]: down up down, up down up. The strum on the beat changes direction every time.
-Make the strum on each click a little louder for [Steady click, 16 bars], also when it is an upstroke.
-Hold a chord and keep going over the [Backbeat, 16 bars].
-Got it when: the three parts are even, and you hear the beat clearly on the upstrokes too.
-Easier: use only downstrokes at a slower tempo.
-Harder: play one bar of eighth notes and one bar of triplets in turn.`,
-  'Swing and the Charleston': `Swing eighth notes are long and short. Divide the beat into three, and play the first and the last part.
-Mute the strings and strum them with the [Steady click, 8 bars]: down on the beat, up on the short note just before the next beat.
-Now feel the click as a hi-hat on 2 and 4, with the [Backbeat, 16 bars]. Keep the same long and short strums.
-Hold a jazz chord, such as Dm7, and play the Charleston over the [Backbeat, 16 bars]: a longer chord on beat 1, and a short one on the swung "and" of 2.
+[Backbeat, 16 bars]: the same pattern on a chord.`,
+  'Triplet rhythm': `Play: three even strums per beat, down up down, up down up.
+Goal: the beat is clear, also when it is an upstroke.
+Easier: only downstrokes, slower.
+Harder: one bar of eighth notes, one bar of triplets.
+Mute the strings with your left hand.
+[Steady click, 2 bars]: only count, "1 and a, 2 and a, 3 and a, 4 and a".
+[Steady click, 16 bars]: strum all of them. The strum on the beat changes direction every time.
+[Steady click, 16 bars]: make the strum on each click a little louder.
+[Backbeat, 16 bars]: the same on a chord.`,
+  'Swing and the Charleston': `Play: a long chord on 1, a short one on the swung "and" of 2.
+Goal: relaxed, and the second chord is not early.
+Easier: tap all four beats and say "1, and" aloud.
+Harder: start the figure on another beat.
+Swing eighths are long and short: the first and last part of a beat divided in three.
+[Steady click, 8 bars]: mute the strings. Down on the beat, up on the short note before the next one.
+[Backbeat, 16 bars]: the same strums. Hear the click as a hi-hat on 2 and 4.
+[Backbeat, 16 bars]: the Charleston on one chord, such as Dm7.
 Bars: 1, (2) and
-Do the same with two chords for [Backbeat, 16 bars], one bar each.
-Bars: First chord: 1, (2) and | Second chord: 1, (2) and
-Got it when: it feels relaxed, and the second chord does not come early.
-Easier: tap your foot on all four beats, and say "1, and" aloud.
-Harder: start the same figure on another beat of the bar.`,
+[Backbeat, 16 bars]: the Charleston on two chords, one bar each.
+Bars: First chord: 1, (2) and | Second chord: 1, (2) and`,
 }
-export const wholePieceSteps = `Play the piece once from beginning to end without stopping, as if someone were listening. Leave the mistakes behind you.
+export const wholePieceSteps = `Play: the whole piece without stopping. Then work on one or two spots that went wrong.
+Goal: the first run of the day goes well, not only the last.
+Play it once from beginning to end, as if someone were listening.
 Mark each spot that went wrong. In a session, use the button or press H.
-Work on one or two of those spots, slowly and in small pieces.
-Play the spot again with the bar before it and the bar after it, so that it joins up.
-Finish with one more run through the piece.
-Got it when: the first run of the day goes well, not just the last one.`
+Work on one or two of them, slowly and in small pieces.
+Join each spot up: add the bar before it and the bar after it.
+Finish with one more run.`
 
 const starter = (name: string, categoryId: string, subcategory: string, objective: string, minutes: number, bpm?: number, mode: Mode = 'spaced', links: Link[] = [], scale = '') =>
   ({ name, category: categoryId, subcategory, objective, steps: howTo[name], minutes, bpm, mode, links, scale })
@@ -458,12 +467,13 @@ export function quietDay(exercises: Exercise[], today: string, rest: (d: string)
 /** An exercise for changing between chosen voicings, in time. */
 export const chordChanges = (chords: { ref: string; label: string }[]) => ({
   name: `Chord changes: ${chords.map(c => c.label).join(', ')}`.slice(0, 200), category: 'rhythm', subcategory: 'Chord transitions', objective: 'Change on the beat without a gap.', minutes: DEFAULT_MINUTES, bpm: 60, mode: 'spaced' as const, chords: chords.map(c => c.ref),
-  steps: `Learn each shape first. Put all the fingers down together, strum once, and check that every string sounds.
-Change with the [Steady click, 16 bars], one chord in each bar. Strum on beat 1, and use the rest of the bar to move.
-Bars: ${chords.map(c => c.label).join(' | ')}
-Now strum on every beat for [Steady click, 16 bars], and still change on time.
-Keep going over the [Backbeat, 16 bars].
-Got it when: every new chord lands on beat 1, and your strumming hand never stops.
+  steps: `Play: one chord per bar, and change on beat 1.
+Goal: every chord lands on beat 1, and your strumming hand never stops.
 Easier: slow down, or practice only the change that holds you up.
-Harder: change twice in each bar, or use the chords in another order.`,
+Harder: two changes per bar, or another order.
+Learn each shape first. Fingers down together, strum once, and check that every string sounds.
+[Steady click, 16 bars]: strum on beat 1, and use the rest of the bar to move.
+Bars: ${chords.map(c => c.label).join(' | ')}
+[Steady click, 16 bars]: strum on every beat, and still change on time.
+[Backbeat, 16 bars]: keep going, with clicks on 2 and 4 only.`,
 })
