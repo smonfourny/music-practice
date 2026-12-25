@@ -43,6 +43,10 @@ describe('chord library', () => {
     for (const [type, code, hand] of [['7', '3-x-3-4-3-x', '102430'], ['13b9', '3-x-3-4-5-4', '102343'], ['m13', '3-x-3-3-5-x', '102340'], ['13sus4', '3-x-3-5-5-x', '102340']]) expect(library.G[type], `G${type}`).toContainEqual([code, hand])
     for (const root of NOTES) expect(library[root].m13.some(v => /^x-\d+-x-/.test(v[0])), `${root}m13 with its root on the 5th string`).toBe(true)
   })
+  it('corrects database fingerings that cross a muted string where a cleaner grip exists', () => {
+    for (const [root, type, code, hand] of [['C', '7b9', '8-x-8-9-8-9', '201314'], ['G', '7b9', '3-x-3-4-3-4', '201314'], ['Bb', '7b9', '6-x-6-7-6-7', '201314'], ['B', '7b9', '7-x-7-8-7-8', '201314'], ['G', '13', '3-x-3-4-5-5', '102344'], ['Bb', 'aug9', '6-x-6-7-7-8', '102334']])
+      expect(library[root][type], `${root}${type}`).toContainEqual([code, hand])
+  })
   it('never changes to the chord that is already held', () => {
     for (const n of [2, 3, 7]) for (const r of [0, 0.5, 0.999]) for (let c = 0; c < n; c++) expect(nextChord(n, c, () => r)).not.toBe(c)
     expect(new Set([0, 0.4, 0.7].map(r => nextChord(4, 1, () => r)))).toEqual(new Set([2, 3, 0]))

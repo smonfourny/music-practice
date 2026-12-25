@@ -9,6 +9,9 @@ type Position = { frets: number[]; fingers: number[]; baseFret: number; midi: nu
 type Source = { chords: Record<string, { key: string; suffix: string; positions: Position[] }[]> }
 const source: Source = JSON.parse(readFileSync(process.argv[2], 'utf8'))
 const enharmonic: Record<string, string> = { 'G#': 'Ab', 'D#': 'Eb' }
+// Fingerings in chords-db that lay the index finger across the muted A string where a cleaner grip exists. By type and
+// original fingers. The others of this kind stay: a neighbouring finger can deaden the string, or no better grip exists.
+const refingered: Record<string, string> = { '7b9 101213': '201314', '13 101234': '102344', 'aug9 101234': '102334' }
 const rejected: Record<string, number> = {}
 const reject = (why: string) => { rejected[why] = (rejected[why] ?? 0) + 1 }
 let total = 0, kept = 0
@@ -24,7 +27,9 @@ for (const [key, chords] of Object.entries(source.chords)) {
       total++
       if (!quality) { reject(`duplicate or unknown type "${chord.suffix}"`); continue }
       const frets = p.frets.map(f => (f > 0 ? f + p.baseFret - 1 : f))
-      const fingers = p.fingers.map(f => Math.max(f, 0)) // A few entries mark a muted string's finger as -1.
+      let fingers = p.fingers.map(f => Math.max(f, 0)) // A few entries mark a muted string's finger as -1.
+      const better = refingered[`${base} ${fingers.join('')}`]
+      if (better && barresMutedString(frets, fingers)) fingers = [...better].map(Number)
       const problems = [
         ...harmonyProblems(frets, NOTES.indexOf(root), quality, bassName ? NOTES.indexOf(bassName) : undefined).map(x => x.replace(/^\S+/, 'a note')),
         ...playabilityProblems({ frets, fingers }),
