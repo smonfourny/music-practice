@@ -102,7 +102,7 @@ export function Today() {
       {rest && waiting.length > 0 && <p className="hint pad">{plural(waiting.length, 'exercise')} will be waiting on {showDate(nextPracticeDay(plusDays(today, 1), onRest))}.</p>}
     </Panel>
     {data.settings.focusCategory === 'rhythm' && !rest && <PulseCard today={today} />}
-    <div className="cta-row"><a className="secondary" href="#/serial">Serial practice: test your trouble spots</a></div>
+    <div className="cta-row"><a className="secondary" href="#/spot">Drill a hard spot</a><a className="secondary" href="#/serial">Serial practice: test your trouble spots</a></div>
     {resting.length > 0 && <Panel title="On a planned day off" sub="Time away is when spaced practice does its work">
       {resting.map(e => <div className="simple-row" key={e.id}><div className="grow"><a className="text-button" href={'#/exercises/' + e.id}>{e.name}</a><p>{phase(e.schedule.step)}</p></div><span className="tag">Back {relativeDay(nextPracticeDay(e.schedule.due, onRest), today)}</span></div>)}
     </Panel>}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advance, agenda, buildSession, defaultSettings, due, inRotation, interleave, nextPracticeDay, plusDays, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, wholeId, type Exercise, type Log, type Schedule } from '../shared/domain'
+import { advance, agenda, buildSession, defaultSettings, drillDone, drillGoal, drillMark, drillNote, due, hardPart, inRotation, interleave, newDrill, nextPracticeDay, plusDays, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, wholeId, type Exercise, type Log, type Schedule } from '../shared/domain'
 
 const ex = (id: string, category: string, over: Partial<Exercise> = {}): Exercise => ({
   id, name: id, category, subcategory: category + '-sub', objective: '', strategy: '', minutes: 5, mode: 'spaced', chords: [], links: [], archived: false,
@@ -139,6 +139,27 @@ describe('guided session', () => {
     expect(serialMark([4, 2], 0, true)).toEqual([5, 2])
     expect(serialMark([4, 2], 0, false)).toEqual([0, 2])
     expect([serialNext([5, 2, 5], 1), serialNext([1, 2, 0], 2), serialNext([5, 5], 0)]).toEqual([1, 0, -1])
+  })
+  it('drills a hard spot: half as many again as it took, at least five, and a mistake restarts the row', () => {
+    const play = (marks: string) => [...marks].reduce((d, m) => drillMark(d, m === '+'), newDrill)
+    expect([play('+'), play('----+'), play('---------+')].map(drillGoal)).toEqual([5, 5, 6])
+    expect(drillGoal({ ...play('---------+'), further: true })).toBe(11)
+    expect(play('--++-+')).toMatchObject({ tries: 6, first: 3, streak: 1 })
+    expect([drillDone(play('++++')), drillDone(play('+++++')), drillDone(play('---------+++++')), drillDone(play('---------++++++'))]).toEqual([false, true, false, true])
+    expect(play('++-').before).toMatchObject({ tries: 2, streak: 2 })
+    expect(play('++-').before?.before).toBeUndefined()
+    expect(drillNote(play('--+++'))).toBe('Hard-spot drill: first correct on try 3, ended with 3 in a row (5 tries).')
+  })
+  it('turns a hard part into a passage of the piece, and reuses one that exists', () => {
+    const whole = ex(wholeId('p'), 'repertoire', { name: 'Blackbird', pieceId: 'p', subcategory: 'Whole piece', bpm: 80 })
+    const pieces = [{ id: 'p', name: 'Blackbird', artist: '', notes: '', links: [], archived: false }]
+    const categories = [{ id: 'repertoire', name: 'Repertoire', color: '#000000', subcategories: ['Songs', 'Passages'], position: 0, archived: false }]
+    const make = (exercises: Exercise[], parent: Exercise, part: string) => hardPart({ exercises, pieces, categories }, parent, part)
+    expect(make([whole], whole, ' bars 12–16 ')).toEqual({ existing: undefined, input: { name: 'Blackbird: bars 12–16', category: 'repertoire', subcategory: 'Passages', pieceId: 'p', minutes: 5, bpm: 80, mode: 'spaced' } })
+    const intro = ex('i', 'repertoire', { name: 'Intro', pieceId: 'p' }), loose = ex('l', 'technique', { name: 'Chord changes' })
+    expect(make([whole, intro], whole, 'intro').existing).toBe(intro)
+    expect(make([whole, intro], intro, 'bar 2').input.name).toBe('Blackbird: bar 2')
+    expect(make([whole, intro, loose], loose, 'Intro')).toMatchObject({ existing: undefined, input: { name: 'Chord changes: Intro', pieceId: undefined } })
   })
   it('puts a long break after about 25 minutes, and never ends on a break', () => {
     const s = buildSession(['a', 'b', 'c', 'd', 'e', 'f'].map(x => ex(x, x, { schedule: { step: 4, due: '2026-01-01' } })), defaultSettings, true)

@@ -48,7 +48,7 @@ export function ExercisePage({ id }: { id: string }) {
   const rated = [...logs].reverse().filter(l => l.startRating ?? l.rating).slice(-14)
   return <><a className="back" href="#/exercises">← Exercises</a>
     <PageHead title={e.name} sub={[category?.name, e.subcategory, !isWhole(e) && piece?.name].filter(Boolean).join(' · ')}>
-      <button className="primary" onClick={() => setLog('new')}><Plus size={17} /> Log practice</button><button className="secondary" onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>
+      <button className="primary" onClick={() => setLog('new')}><Plus size={17} /> Log practice</button>{!isWhole(e) && !e.archived && <a className="secondary" href={'#/spot/' + e.id}>Drill it</a>}<button className="secondary" onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>
       <button className="secondary" onClick={async () => { if (await saveExercise(e.id, { ...exerciseInput(e), archived: !e.archived })) say(e.archived ? 'Restored' : 'Archived. Its history is kept.') }}>{e.archived ? <><ArchiveRestore size={15} /> Restore</> : <><Archive size={15} /> Archive</>}</button></PageHead>
     <div className="metrics"><div className="metric"><span className="metric-label">Next session</span><strong className="words">{dueText(e)}</strong><span className="muted">{e.mode === 'spaced' ? phase(e.schedule.step) : ''}</span></div>
       <div className="metric"><span className="metric-label">Tempo</span><strong>{e.bpm ?? '–'}<small> {e.targetBpm ? `/ ${e.targetBpm} BPM` : 'BPM'}</small></strong>{e.bpm && e.targetBpm ? <progress value={Math.min(e.bpm, e.targetBpm)} max={e.targetBpm} aria-label="Tempo against target" /> : <span className="muted">No target set</span>}</div>

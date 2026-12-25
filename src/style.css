@@ -170,6 +170,8 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .next-up.soon { background: #fbf3dd; color: #5d4b1c; }
 .break-screen { background: var(--tint); }
 .next-button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 112px; border-radius: 16px; font: 800 30px var(--display); }
+.next-button.error { background: #fff; color: var(--accent); border: 2px solid var(--accent); min-height: 84px; font-size: 24px; }
+.hard-parts { margin: 14px 0; }
 .huge { font-size: clamp(34px, 7vw, 54px); }
 .start-top { margin-bottom: 18px; }
 .session-tools { border-top: 1px solid #edf0e9; padding: 18px 20px; display: grid; gap: 14px; justify-items: stretch; }

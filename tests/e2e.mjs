@@ -180,6 +180,45 @@ try {
     await page.getByRole('button', { name: 'Discard' }).click(); await page.getByRole('button', { name: /Throw/ }).click()
     await page.getByRole('button', { name: /Start timed session/ }).waitFor()
   })
+  await step('a hard spot is marked while playing, named at the end, drilled, and scheduled', async () => {
+    await page.evaluate(async () => {
+      const put = (path, body) => fetch(path, { method: 'PUT', body: JSON.stringify(body) }).then(r => { if (!r.ok) throw new Error(path) })
+      const d = new Date(), today = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+      await put('/api/pieces/etude', { name: 'Etude' }); await put('/api/exercises/whole_etude', { name: 'Etude', category: 'repertoire', subcategory: 'Whole piece', mode: 'spaced', pieceId: 'etude', minutes: 10, bpm: 60, startDue: today })
+    })
+    await go(page, 'today'); await page.reload(); await page.getByRole('button', { name: /Start timed session/ }).click()
+    await page.getByLabel(/Wait for me/).check()
+    for (const box of await page.locator('.checkbox-row').all()) if (!(await box.innerText()).startsWith('Etude')) await box.getByRole('checkbox').uncheck()
+    await page.getByRole('button', { name: 'Start', exact: true }).click(); await page.keyboard.press('PageDown')
+    await page.getByRole('button', { name: 'Mark hard spot' }).click(); await page.keyboard.press('h')
+    await page.getByRole('button', { name: 'Mark hard spot (2)' }).waitFor(); await shot(page, 'session-playing')
+    // The same pedal counts the drill, and the end of the time waits for it.
+    await page.getByRole('button', { name: 'Start drill' }).click()
+    await stored({ left: 1 }); await page.reload()
+    await page.getByRole('button', { name: 'Not yet' }).waitFor(); await page.keyboard.press('PageUp'); await page.getByText('Try 2.').waitFor()
+    await page.keyboard.press('PageDown'); await page.getByText('1 of 5 in a row.').waitFor()
+    await page.waitForTimeout(1200); await page.getByText(/The time is up/).waitFor(); await shot(page, 'session-drill')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('PageDown')
+    await page.getByText('5 in a row.').waitFor(); await page.keyboard.press('PageDown')
+    await page.getByRole('heading', { name: 'How did it go?' }).waitFor()
+    await page.getByLabel('Hard part 1').fill('bars 12–16'); await shot(page, 'session-parts')
+    await page.getByRole('button', { name: 'Save and drill the hard parts' }).click()
+    await page.getByRole('heading', { name: 'Etude: bars 12–16' }).waitFor()
+    await page.keyboard.press('PageUp'); for (let i = 0; i < 2; i++) await page.keyboard.press('PageDown')
+    await page.keyboard.press('PageUp'); await page.getByText('0 of 5 in a row.').waitFor()
+    await page.getByRole('button', { name: 'Undo last' }).click(); await page.getByText('2 of 5 in a row.').waitFor(); await shot(page, 'spot')
+    for (let i = 0; i < 3; i++) await page.keyboard.press('PageDown')
+    await page.getByText('5 in a row.').waitFor(); await shot(page, 'spot-done'); await page.keyboard.press('PageDown')
+    await page.getByRole('group', { name: 'By the end' }).getByRole('button', { name: 'Comfortable' }).click(); await shot(page, 'spot-rate')
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('button', { name: /Start timed session/ }).waitFor()
+    const { spot, logs } = await page.evaluate(async () => {
+      const [{ exercises }, { logs }] = await Promise.all(['data', 'logs'].map(x => fetch('/api/' + x).then(r => r.json())))
+      return { spot: exercises.find(e => e.name === 'Etude: bars 12–16'), logs: logs.filter(l => l.pieceId === 'etude') }
+    })
+    assert.equal(spot.pieceId, 'etude'); assert.equal(spot.schedule.step, 1); assert.equal(spot.subcategory, 'Passages')
+    assert.equal(logs.length, 2); assert(logs.every(l => l.notes.startsWith('Hard-spot drill: first correct on try 2')), JSON.stringify(logs.map(l => l.notes)))
+    await go(page, 'spot'); await page.getByLabel('Which part?').waitFor(); await shot(page, 'spot-choose')
+  })
   await step('metronome keeps time without calling the server', async () => {
     await go(page, 'metronome')
     await page.getByRole('button', { name: /Vanishing bars/ }).click()
@@ -241,7 +280,7 @@ try {
   await step('another device sees the same data; another person sees none of it', async () => {
     const phone = await open(users[0], devices['iPhone 13'])
     await phone.getByRole('link', { name: 'Internal pulse' }).waitFor()
-    for (const p of ['today', 'exercises', 'repertoire', 'calendar', 'progress', 'metronome', 'chords', 'settings', 'session', 'serial']) {
+    for (const p of ['today', 'exercises', 'repertoire', 'calendar', 'progress', 'metronome', 'chords', 'settings', 'session', 'serial', 'spot']) {
       await go(phone, p); await phone.locator('h1').waitFor(); await phone.waitForTimeout(150)
       const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       assert(wide <= 0, `${p} is ${wide}px too wide on a phone`)

@@ -281,3 +281,27 @@ export const starterExercises = [
   starter('Notes on the fretboard', 'reading', 'Notes on the fretboard', 'Find notes without counting frets.', 4),
   starter('Blues guide tones', 'improv', 'Targeting guide tones', 'Target thirds and sevenths.', 5),
 ]
+
+/**
+ * Drilling one hard spot. Gebrian: five correct in a row, or at least half as many again as it took to get it right,
+ * and better the same number again. `first` is the try that was the first correct one. An error ends the row.
+ */
+export type Drill = { tries: number; streak: number; first?: number; further?: boolean; before?: Drill }
+export const newDrill: Drill = { tries: 0, streak: 0 }
+export function drillMark(d: Drill, correct: boolean): Drill {
+  const { before: _, ...before } = d, tries = d.tries + 1
+  return { ...before, tries, streak: correct ? d.streak + 1 : 0, first: d.first ?? (correct ? tries : undefined), before }
+}
+/** How many in a row to aim for. The first correct one opens the row, and the extra ones come after it. */
+export const drillGoal = ({ first = 1, further }: Drill) => Math.max(5, (further ? first : Math.ceil(first / 2)) + 1)
+export const drillDone = (d: Drill) => d.streak >= drillGoal(d)
+export const drillNote = (d: Drill) => `Hard-spot drill: ${d.first ? `first correct on try ${d.first}, ended with ${d.streak} in a row` : 'not correct yet'} (${d.tries} ${d.tries === 1 ? 'try' : 'tries'}).`
+
+/** A hard part of a piece or an exercise, as an exercise of its own. An existing one with the same name is reused. */
+export function hardPart(data: { exercises: Exercise[]; pieces: Piece[]; categories: Category[] }, parent: Exercise, part: string) {
+  const name = `${(data.pieces.find(p => p.id === parent.pieceId)?.name ?? parent.name).slice(0, 90)}: ${part.trim().slice(0, 100)}`
+  const same = (x: string) => [name, part.trim()].some(n => n.toLowerCase() === x.trim().toLowerCase())
+  const existing = data.exercises.find(e => !e.archived && !isWhole(e) && e.id !== parent.id && e.pieceId === parent.pieceId && (parent.pieceId ? same(e.name) : e.name.toLowerCase() === name.toLowerCase()))
+  const subcategory = isWhole(parent) ? data.categories.find(c => c.id === parent.category)?.subcategories.find(x => /passage|spot|section/i.test(x)) ?? '' : parent.subcategory
+  return { existing, input: { name, category: parent.category, subcategory, pieceId: parent.pieceId, minutes: DEFAULT_MINUTES, bpm: parent.bpm, mode: 'spaced' as const } }
+}

@@ -14,6 +14,7 @@ import { ProgressPage } from './progress'
 import { clearSession, SerialPage, SessionPage } from './session'
 import { SettingsPage } from './settings'
 import { api, ApiError, loadAll, StoreProvider, useRoute, useStore, type Data } from './store'
+import { SpotPage } from './spot'
 import { Today } from './today'
 
 const nav = [['today', 'Today', House], ['exercises', 'Exercises', Library], ['repertoire', 'Repertoire', Music2], ['calendar', 'Calendar', CalendarDays], ['progress', 'Progress', TrendingUp], ['metronome', 'Metronome', Timer], ['chords', 'Chords', Grid3x3], ['settings', 'Settings', Settings2]] as const
@@ -30,6 +31,7 @@ function Page({ route: [page, id] }: { route: string[] }) {
     case 'settings': return <SettingsPage />
     case 'session': return <SessionPage />
     case 'serial': return <SerialPage />
+    case 'spot': return <SpotPage key={id} ids={id ? id.split(',') : []} />
     default: return <Today />
   }
 }
