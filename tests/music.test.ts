@@ -138,7 +138,7 @@ describe('exercise steps', () => {
     expect(run('Chromatic warm-up', 60).map(s => [s.bars, s.bpm, s.prompts.length])).toEqual([[12, 60, 12], [12, 64, 12], [12, 68, 12]])
     expect(run('Eighth-note rhythm').map(s => [s.drill.name, s.bars, s.prompts.length])).toEqual([['Steady click', 2, 0], ['Steady click', 8, 0], ['Steady click', 8, 1], ['Steady click', 16, 2], ['Backbeat', 16, 2]])
     expect(run('Blues guide tones').map(s => [s.bars, s.bpm])).toEqual([[12, 80], [24, 80], [24, 80]])
-    expect([barsAreOpen(steps('Internal pulse')), barsAreOpen(steps('A major scale'))]).toEqual([true, false])
+    expect([barsAreOpen(steps('Internal pulse')), barsAreOpen(steps('Scale shapes'))]).toEqual([true, false])
     expect(stagesOf(wholePieceSteps, { bpm: 80 })).toEqual([])
   })
   it('says what to play in a few labels, and what to do in each stage without its pattern', () => {
@@ -157,30 +157,11 @@ describe('exercise steps', () => {
   it('tells the truth about the notes', () => {
     const open: Record<string, number> = { 'low e': 40, a: 45, d: 50, g: 55, b: 59, 'high e': 64 }
     const played = (text: string) => [...text.toLowerCase().matchAll(/(low e|high e|[adgb])((?: \d+)+)/g)].flatMap(m => m[2].trim().split(' ').map(f => open[m[1]] + Number(f)))
-    const scale = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24].map(n => 45 + n)
-    expect(played(run('A major scale')[0].prompts.join(', '))).toEqual([...scale, ...scale.slice(0, -1).reverse()])
     // Third and seventh of each chord, and a real 12-bar form.
     const tones: Record<string, number[]> = { A7: [7, 1], D7: [6, 0], E7: [8, 2] }, bars = run('Blues guide tones')[0].prompts
     for (const p of bars) expect(played(p.split(':')[1]).map(n => n % 12), p).toEqual(tones[p.split(':')[0]])
     expect(bars.map(p => p[0]).join('')).toBe('AAAADDAAEDAA')
     expect([8, 3, 10, 5, 1, 8].map((f, i) => (OPEN_STRINGS[i] + f) % 12)).toEqual([0, 0, 0, 0, 0, 0])
-  })
-  it('gets the thirds and arpeggios right', () => {
-    const pitch: Record<string, number> = { C: 0, 'C♯': 1, D: 2, 'D♯': 3, E: 4, F: 5, 'F♯': 6, G: 7, 'G♯': 8, A: 9, 'B♭': 10, B: 11 }
-    const names = (p: string) => (p.match(/[A-G][♯♭]?/g) ?? []).map(n => pitch[n]), major = [9, 11, 1, 2, 4, 6, 8]
-    for (const [i, stage] of run('Major scale in thirds').entries()) {
-      expect([stage.bars, stage.prompts.length]).toEqual([16, 8])
-      const pairs = stage.prompts.flatMap(p => p.split(', ').filter(x => !x.startsWith('then')).map(names)), step = (n: number) => major.indexOf(n)
-      expect(pairs).toHaveLength(26)
-      pairs.forEach(([a, b], k) => { const up = (step(b) - step(a) + 7) % 7 === 2; expect(up || (step(a) - step(b) + 7) % 7 === 2).toBe(true); if (i < 2) expect(up).toBe((k < 13) === (i === 0)) })
-      if (i === 2) pairs.slice(0, 13).forEach(([a, b], k) => expect((step(b) - step(a) + 7) % 7 === 2).toBe(k % 2 === 0))
-    }
-    const arpeggios = run('Major scale in arpeggios')
-    for (const [i, stage] of arpeggios.entries()) stage.prompts.forEach((p, k) => {
-      const [chord, notes] = p.split(': '), root = /^[A-G]♯?/.exec(chord)![0], type = chord.slice(root.length).replace('♭', 'b') || 'major', heard = names(notes)
-      if (i === 1 || (i === 2 && k % 2)) heard.reverse()
-      expect(heard.map(n => (n - pitch[root] + 12) % 12), p).toEqual(qualities.find(q => q.suffix === type)!.tones)
-    })
   })
   it('asks for every note once on every string', () => {
     const notes = randomNotes()

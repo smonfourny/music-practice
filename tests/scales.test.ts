@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { NOTES } from '../shared/chords'
+import { NOTES, qualities } from '../shared/chords'
 import { exerciseSchema } from '../shared/schema'
-import { keyName, parseScale, scaleExercise, scaleKinds, scaleLabel, scaleRef, scaleShapes, scaleTones, type ShapeName } from '../shared/scales'
+import { keyName, parseScale, scaleExercise, isFixedScale, needsSeven, scaleKinds, scaleLabel, scalePrompts, scaleRef, scaleShapes, scaleShapesExercise, scaleTones, scaleWork, type ShapeName } from '../shared/scales'
 import { stagesOf } from '../src/steps'
 
 const all = scaleKinds.flatMap(k => NOTES.map(root => scaleRef(root, k.id)))
@@ -70,10 +70,39 @@ describe('scales', () => {
     expect(fingers('A|minor-pentatonic', 'E')).toBe('14 13 13 13 14 14')
     expect(fingers('A|harmonic-minor', 'E')).toBe('134 134 23 124 23 124')
   })
+  it('writes thirds that fit every scale, in every shape', () => {
+    expect(scalePrompts('Scale thirds', 'A|major')).toEqual(['A C♯, B D, C♯ E, D F♯', 'E G♯, F♯ A, G♯ B, A C♯', 'C♯ A, B G♯, A F♯, G♯ E', 'F♯ D, E C♯, D B, C♯ A'])
+    expect(scalePrompts('Scale thirds', 'A|blues')).toEqual(['A D, C E♭, D E, E♭ G', 'E A, G C, A D, then rest', 'D A, C G, A E, G E♭', 'E D, E♭ C, D A, then rest'])
+    expect(scalePrompts('Scale thirds turned', 'C|major')!.slice(0, 2)).toEqual(['E C, F D, G E, A F', 'B G, C A, D B, E C'])
+    expect(scalePrompts('Scale thirds alternating', 'C|major')).toEqual(['C E, F D, E G, A F', 'G B, C A, B D, E C', 'C E, D B, A C, B G', 'F A, G E, D F, E C'])
+    // They climb an octave and a third from the lowest root, so each shape needs that many notes above it.
+    for (const ref of all) for (const s of scaleShapes(ref)) expect(s.notes.length - s.notes.findIndex(n => n.tone.degree === '1'), `${ref} ${s.name}`).toBeGreaterThanOrEqual(scaleTones(ref).length + 3)
+  })
+  it('names the seventh chords of every seven-note scale', () => {
+    const chords = (ref: string) => scalePrompts('Scale arpeggios', ref)!.map(p => p.split(':')[0]).join(' ')
+    expect(chords('A|major')).toBe('Amaj7 Bm7 C♯m7 Dmaj7 E7 F♯m7 G♯m7♭5 Amaj7')
+    expect(chords('A|harmonic-minor')).toBe('Am(maj7) Bm7♭5 Cmaj7♯5 Dm7 E7 Fmaj7 G♯dim7 Am(maj7)')
+    expect(chords('A|melodic-minor')).toBe('Am(maj7) Bm7 Cmaj7♯5 D7 E7 F♯m7♭5 G♯m7♭5 Am(maj7)')
+    for (const ref of all.filter(r => scaleTones(r).length === 7)) {
+      const pitch = Object.fromEntries(scaleTones(ref).map(t => [t.name, t.pitch]))
+      for (const p of scalePrompts('Scale arpeggios', ref)!) {
+        const [chord, notes] = p.split(': '), heard = notes.split(' '), type = qualities.find(q => q.label === chord.slice(heard[0].length))!
+        expect(heard.map(n => (pitch[n] - pitch[heard[0]] + 12) % 12), `${ref} ${p}`).toEqual(type.tones)
+      }
+    }
+    expect(scalePrompts('Scale arpeggios down', 'C|major')![0]).toBe('Cmaj7: B G E C')
+    expect([scalePrompts('Random notes', 'A|major'), scalePrompts('Scale thirds'), scalePrompts('Scale arpeggios', 'A|blues')]).toEqual([null, [], []])
+  })
+  it('tells an exercise for one scale from one that takes any', () => {
+    expect([scaleShapesExercise, ...scaleWork].map(isFixedScale)).toEqual([false, false, false])
+    expect([scaleExercise('A', 'major'), scaleExercise('A', 'major', 'E')].map(isFixedScale)).toEqual([true, true])
+    expect(scaleWork.map(e => needsSeven(e.steps))).toEqual([false, true])
+    for (const e of scaleWork) for (const s of stagesOf(e.steps, { bpm: e.bpm, scale: 'D|harmonic-minor' })) { expect(s.prompts.length).toBeGreaterThan(0); expect(s.bars % s.prompts.length).toBe(0) }
+  })
   it('makes a valid exercise with a name of its own', () => {
-    const made = scaleKinds.flatMap(k => NOTES.map(r => scaleExercise(r, k.id)))
+    const made = scaleKinds.flatMap(k => NOTES.flatMap(r => [undefined, 'C', 'A', 'G', 'E', 'D'].map(shape => scaleExercise(r, k.id, shape))))
     expect(new Set(made.map(e => e.name)).size).toBe(made.length)
     for (const e of made) { expect(exerciseSchema.parse(e)).toMatchObject({ name: e.name, scale: e.scale }); expect(stagesOf(e.steps, { bpm: e.bpm })).toHaveLength(3) }
-    expect([scaleLabel('Bb|dorian'), scaleLabel('nonsense'), parseScale('H|major'), keyName('Ab', true)]).toEqual(['B♭ Dorian', '', null, 'G♯'])
+    expect([scaleLabel('Bb|dorian'), scaleLabel('A|blues|E'), scaleLabel('A|major|E'), scaleLabel('nonsense'), parseScale('H|major'), parseScale('A|major|X'), keyName('Ab', true)]).toEqual(['B♭ Dorian', 'A minor blues, Em shape', 'A major, E shape', '', null, null, 'G♯'])
   })
 })

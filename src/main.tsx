@@ -17,6 +17,7 @@ import { SettingsPage } from './settings'
 import { api, ApiError, loadAll, StoreProvider, useRoute, useStore, type Data } from './store'
 import { SpotPage } from './spot'
 import { Today } from './today'
+import { NewVersion, useNewVersion } from './version'
 
 const nav = [['today', 'Today', House], ['exercises', 'Exercises', Library], ['repertoire', 'Repertoire', Music2], ['calendar', 'Calendar', CalendarDays], ['progress', 'Progress', TrendingUp], ['metronome', 'Metronome', Timer], ['chords', 'Chords', Grid3x3], ['scales', 'Scales', AudioLines], ['settings', 'Settings', Settings2]] as const
 const Brand = () => <div className="brand"><span className="brandmark"><Guitar size={22} /></span><div><strong>Practice Room</strong><small>Guitar practice</small></div></div>
@@ -39,7 +40,7 @@ function Page({ route: [page, id] }: { route: string[] }) {
 }
 
 function App() {
-  const route = useRoute(), page = route[0] || 'today', { toast, dismiss } = useStore(), m = useMetronome()
+  const route = useRoute(), page = route[0] || 'today', { toast, dismiss } = useStore(), m = useMetronome(), stale = useNewVersion()
   const [menu, setMenu] = useState(false), [logging, setLogging] = useState(false)
   useEffect(() => setMenu(false), [route])
   useEffect(() => { document.title = `${nav.find(n => n[0] === page)?.[1] ?? 'Practice'} · Practice Room` }, [page])
@@ -48,7 +49,7 @@ function App() {
     {menu && <button className="scrim" aria-label="Close menu" onClick={() => setMenu(false)} />}
     <div className="main"><header className="top"><button className="icon mobile-only" aria-label={menu ? 'Close menu' : 'Open menu'} aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button><span className="mobile-only top-name">Practice Room</span>
       <div className="actions end">{m.running && page !== 'metronome' && <button className="secondary stop" onClick={metronome.stop} aria-label={`Stop the metronome, ${m.bpm} BPM`}><Square size={14} /> {m.bpm} BPM</button>}<button className="primary" onClick={() => setLogging(true)}><Plus size={18} /> Log practice</button></div></header>
-      <main className="content" id="main" tabIndex={-1}><Page route={route} /></main></div>
+      {stale && !m.running && !['session', 'spot', 'serial'].includes(page) && <NewVersion />}<main className="content" id="main" tabIndex={-1}><Page route={route} /></main></div>
     <div className="toasts" role="status">{toast && <div className={toast.error ? 'toast error' : 'toast'}>{toast.text}<button className="icon" aria-label="Dismiss" onClick={dismiss}><X size={15} /></button></div>}</div>
     {logging && <LogDialog onClose={() => setLogging(false)} />}</div>
 }

@@ -1,5 +1,6 @@
 // Runs the real Worker code against a real local D1 database (workerd's SQLite) with the real migrations.
 import { chordChanges, starterExercises, wholePieceSteps } from '../shared/domain'
+import { scaleShapesExercise } from '../shared/scales'
 import { readdirSync, readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getPlatformProxy } from 'wrangler'
@@ -218,14 +219,15 @@ describe('practice data', () => {
   it('gives the supplied exercises that people already have their steps, and leaves the rest alone', async () => {
     const u = await signIn()
     // Every migration that changes these texts, in order: what someone has from the first one ends up as the text of today.
-    const sql = readdirSync('migrations').sort().flatMap(f => readFileSync('migrations/' + f, 'utf8').replace(/--.*$/gm, '').split(';').map(s => s.trim()).filter(s => s.startsWith('UPDATE exercises SET steps')))
-    for (const [i, { steps: _, ...e }] of starterExercises.entries()) await u.call('PUT', '/exercises/s' + i, { ...e, bpm: 99 })
+    const sql = readdirSync('migrations').sort().flatMap(f => readFileSync('migrations/' + f, 'utf8').replace(/--.*$/gm, '').split(';').map(s => s.trim()).filter(s => s.startsWith('UPDATE exercises SET steps') && !s.includes('scales')))
+    const kept = starterExercises.filter(e => e.category !== 'scales') // Migration 0010 renames the scale. See below.
+    for (const [i, { steps: _, ...e }] of kept.entries()) await u.call('PUT', '/exercises/s' + i, { ...e, bpm: 99 })
     await u.call('PUT', '/exercises/own', exercise({ name: 'My own' }))
-    await u.call('PUT', '/exercises/edited', exercise({ name: 'A major scale', steps: 'Mine' }))
+    await u.call('PUT', '/exercises/edited', exercise({ name: 'Internal pulse', steps: 'Mine' }))
     await u.call('PUT', '/pieces/p1', { name: 'Blue Bossa' }); await u.call('PUT', '/exercises/whole_p1', exercise({ name: 'Blue Bossa', category: 'repertoire', pieceId: 'p1' }))
     await db.batch(sql.map(s => db.prepare(s)))
     const steps = Object.fromEntries((await u.call('GET', '/data')).body.exercises.map((e: any) => [e.id, e.steps]))
-    expect(steps).toEqual({ ...Object.fromEntries(starterExercises.map((e, i) => ['s' + i, e.steps])), own: '', edited: 'Mine', whole_p1: wholePieceSteps })
+    expect(steps).toEqual({ ...Object.fromEntries(kept.map((e, i) => ['s' + i, e.steps])), own: '', edited: 'Mine', whole_p1: wholePieceSteps })
     expect((await u.call('GET', '/data')).body.exercises.find((e: any) => e.id === 's0').bpm).toBe(99)
   })
   it('shortens chord changes without touching the chosen chords, and leaves edited texts alone', async () => {
@@ -238,6 +240,17 @@ describe('practice data', () => {
     await db.batch(sql.map(s => db.prepare(s)))
     const steps = Object.fromEntries((await u.call('GET', '/data')).body.exercises.map((e: any) => [e.id, e.steps]))
     expect(steps).toEqual({ cc: now.steps, edited: from + 'Am7 | D7' + end + ' And more.' })
+  })
+  it('frees the supplied scale exercises from A major, unless someone has edited them', async () => {
+    const u = await signIn(), read = (f: string) => readFileSync('migrations/' + f, 'utf8').replace(/--.*$/gm, '').split(';').map(s => s.trim()).filter(s => s.startsWith('UPDATE'))
+    const old = { name: 'A major scale', category: 'scales', objective: 'Ascending and descending, with consistent alternate picking.', bpm: 88 }
+    await u.call('PUT', '/exercises/old', exercise(old)); await u.call('PUT', '/exercises/mine', exercise({ ...old, objective: 'Mine' })); await u.call('PUT', '/exercises/blues', exercise({ name: 'E blues', category: 'scales', scale: 'E|blues' }))
+    await u.call('PUT', '/logs/l1', log({ exerciseId: 'old' }))
+    for (const f of ['0005_exercise_steps.sql', '0006_exercise_scale.sql', '0010_scale_shapes.sql']) await db.batch(read(f).map(s => db.prepare(s)))
+    const get = async (id: string) => (await u.call('GET', '/data')).body.exercises.find((e: any) => e.id === id)
+    expect(await get('old')).toMatchObject({ name: 'Scale shapes', steps: scaleShapesExercise.steps, scale: 'A|major', objective: '', bpm: 88, schedule: { step: 1 } })
+    expect(await get('mine')).toMatchObject({ name: 'A major scale', objective: 'Mine' }); expect((await get('mine')).steps).toMatch(/^Put your middle finger/)
+    expect((await get('blues')).name).toBe('E minor blues')
   })
   it('gives pieces that already existed an item in the plan, once', async () => {
     const u = await signIn(), sql = readFileSync('migrations/0003_whole_pieces.sql', 'utf8').replace(/--.*$/gm, '')

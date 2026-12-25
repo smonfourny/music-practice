@@ -1,5 +1,6 @@
 // Reads the steps of an exercise: what is numbered, what stands apart, and what the metronome can run by itself.
 import { chordLabel, NOTES } from '../shared/chords'
+import { scalePrompts } from '../shared/scales'
 import { clampBpm, drills, type Drill } from './metronome'
 
 export type Tag = { drill: Drill; bars?: number; up?: number; bpm?: number }
@@ -50,14 +51,14 @@ function shuffle<T>(list: T[], random: () => number) {
 /** One note after another, each on all six strings in a mixed order. */
 export const randomNotes = (random: () => number = Math.random) => shuffle(NOTES, random).flatMap(n => shuffle(['low E', 'A', 'D', 'G', 'B', 'high E'], random).map(s => `${chordLabel(n, 'major')} on the ${s} string`))
 
-export function stagesOf(steps: string, { bpm, bars = 8 }: { bpm: number; bars?: number }, random?: () => number): Stage[] {
+export function stagesOf(steps: string, { bpm, bars = 8, scale }: { bpm: number; bars?: number; scale?: string }, random?: () => number): Stage[] {
   const lines = parseSteps(steps), out: Stage[] = []
   let prompts: string[] = []
   lines.forEach((line, i) => {
     const tag = !line.label && line.parts.find(p => p.tag)?.tag
     if (!tag) return
     const below = lines[i + 1]
-    if (below && isBars(below)) { const all = below.parts.map(p => p.text).join(''); prompts = /^random notes$/i.test(all.trim()) ? randomNotes(random) : all.split('|').map(x => x.trim()).filter(Boolean) }
+    if (below && isBars(below)) { const all = below.parts.map(p => p.text).join(''); prompts = /^random notes$/i.test(all.trim()) ? randomNotes(random) : scalePrompts(all, scale) ?? all.split('|').map(x => x.trim()).filter(Boolean) }
     out.push({ drill: tag.drill, text: stageText(line), prompts, bars: tag.bars ?? (prompts.length > 1 ? prompts.length : bars), bpm: clampBpm((tag.bpm ?? bpm) + (tag.up ?? 0)) })
   })
   return out

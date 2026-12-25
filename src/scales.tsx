@@ -1,24 +1,23 @@
 // Scales on the fretboard: five CAGED shapes for each key, and the ways to move between them while playing.
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Play, Square } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Play, Plus, Square } from 'lucide-react'
 import { NOTES } from '../shared/chords'
 import type { Exercise } from '../shared/domain'
-import { fretRange, keyName, parseScale, scaleExercise, scaleKinds, scaleLabel, scaleRef, scaleShapes, scaleTones, type ScaleNote, type ScaleShape } from '../shared/scales'
+import { fretRange, isFixedScale, keyName, mainKinds, needsSeven, parseScale, scaleExercise, scaleKinds, scaleLabel, scaleRef, scaleShapes, scaleTones, shapeLabel, type ScaleNote, type ScaleShape } from '../shared/scales'
 import { useAdd } from './add'
 import { metronome, useMetronome } from './metronome'
 import { MiniMetronome } from './metronome-view'
 import { moveScale, scaleLetter, showScale } from './scale-keys'
-import { isBars, parseSteps } from './steps'
-import { exerciseInput, useStore } from './store'
+import { exerciseInput, newId, useStore } from './store'
 import { PageHead, Panel, plural, useKeys } from './ui'
 
 // ---------- What is remembered in this browser ----------
 
 type Label = 'fingers' | 'notes' | 'degrees'
-type Prefs = { label: Label; every: number; pedal: boolean; last: string; shapes: Record<string, string> }
+type Prefs = { label: Label; every: number; pedal: boolean; last: string; shape: string }
 const STORE = 'practice-room-scales'
 function prefs(): Prefs {
-  const plain: Prefs = { label: 'fingers', every: 0, pedal: false, last: 'A|major', shapes: {} }
+  const plain: Prefs = { label: 'fingers', every: 0, pedal: false, last: 'A|blues', shape: 'E' }
   try { return { ...plain, ...JSON.parse(localStorage.getItem(STORE) ?? '{}') } } catch { return plain }
 }
 const remember = (change: Partial<Prefs>) => { try { localStorage.setItem(STORE, JSON.stringify({ ...prefs(), ...change })) } catch { /* It lasts until the page closes. */ } }
@@ -87,19 +86,39 @@ function FreeKeys() {
   useKeys({ forward: () => moveScale(1), back: () => moveScale(-1), other: scaleLetter })
   return null
 }
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
+
+/** The key in a menu and the usual scales as buttons, with the rest behind "More". `seven` leaves out scales that have no seventh chords. */
+export function ScalePicker({ value, onChange, none, seven }: { value: string; onChange: (ref: string) => void; none?: boolean; seven?: boolean }) {
+  const s = parseScale(value), root = s?.root ?? 'A', fits = scaleKinds.filter(k => !seven || k.degrees.split(' ').length === 7), main = fits.filter(k => mainKinds.includes(k)), more = fits.filter(k => !main.includes(k))
+  const set = (id: string) => onChange(id && scaleRef(root, id)), other = !!s && !main.includes(s.kind)
+  return <div className="scale-pick" role="group" aria-label="Scale">
+    <select aria-label="Key" value={root} disabled={!s} onChange={e => onChange(scaleRef(e.target.value, s!.kind.id))}>{NOTES.map(n => <option key={n} value={n}>{keyName(n, !!s?.kind.minor)}</option>)}</select>
+    {none && <button type="button" className={s ? '' : 'on'} aria-pressed={!s} onClick={() => set('')}>None</button>}
+    {main.map(k => <button type="button" key={k.id} className={s?.kind === k ? 'on' : ''} aria-pressed={s?.kind === k} onClick={() => set(k.id)}>{cap(k.name)}</button>)}
+    <select aria-label="More scales" className={other ? 'on' : ''} value={other ? s.kind.id : ''} onChange={e => { if (e.target.value) set(e.target.value) }}><option value="">More…</option>{more.map(k => <option key={k.id} value={k.id}>{cap(k.name)}</option>)}</select></div>
+}
+
+/** Adds one shape or all five to today's practice, or opens what is there already. */
+function AddScale({ scale, shape }: { scale: string; shape: ScaleShape }) {
+  const { data } = useStore(), { add } = useAdd(), [busy, setBusy] = useState(false), { root, kind } = parseScale(scale)!
+  const button = (label: string, only?: string) => {
+    const made = scaleExercise(root, kind.id, only), own = data.exercises.find(e => !e.archived && e.name === made.name)
+    return own ? <a className="secondary small" href={'#/exercises/' + own.id} aria-label={`Open ${made.name}`}><Check size={15} /> {label}</a>
+      : <button className="secondary small" disabled={busy} aria-label={`Add ${made.name}${only ? '' : ', all five shapes'}`} onClick={async () => { setBusy(true); await add(made); setBusy(false) }}><Plus size={15} /> {label}</button>
+  }
+  return <div className="actions center"><span className="muted">Add to today</span>{button(shapeLabel(shape.name, kind.minor), shape.name)}{button('All 5 shapes')}</div>
+}
 
 /** One scale, a shape at a time. `keys` gives it the arrow keys and pedal while nothing else on the page needs them. */
-export function ScaleView({ scale, keys, written }: { scale: string; keys?: boolean; written?: boolean }) {
-  const shapes = scaleShapes(scale), m = useMetronome(), [saved] = useState(prefs)
-  const [name, setName] = useState<string>(saved.shapes[scale] ?? 'E'), [label, setLabel] = useState(saved.label), [every, setEvery] = useState(saved.every), [usePedal, setUsePedal] = useState(saved.pedal)
-  const at = Math.max(0, shapes.findIndex(s => s.name === name)), shape = shapes[at], next = shapes[(at + 1) % shapes.length], title = scaleLabel(scale), minor = parseScale(scale)!.kind.minor
-  const pick = (to: string) => { setName(to); remember({ shapes: { ...prefs().shapes, [scale]: to } }) }
+export function ScaleView({ scale: ref, keys, onChange, seven, adding }: { scale: string; keys?: boolean; onChange: (ref: string) => void; seven?: boolean; adding?: boolean }) {
+  const { root, kind, shape: only } = parseScale(ref)!, scale = scaleRef(root, kind.id), shapes = scaleShapes(scale), m = useMetronome(), [saved] = useState(prefs)
+  const [name, setName] = useState<string>(only ?? saved.shape), [label, setLabel] = useState(saved.label), [every, setEvery] = useState(saved.every), [usePedal, setUsePedal] = useState(saved.pedal)
+  const at = Math.max(0, shapes.findIndex(s => s.name === name)), shape = shapes[at], next = shapes[(at + 1) % shapes.length], title = scaleLabel(scale), called = (s: ScaleShape) => shapeLabel(s.name, kind.minor)
+  const pick = (to: string) => { setName(to); if (!only) remember({ shape: to }) }
   const move = (by: 1 | -1) => pick(shapes[(at + by + shapes.length) % shapes.length].name)
   const latest = useRef(move); latest.current = move
-  useEffect(() => {
-    const go = (by: 1 | -1) => latest.current(by)
-    return showScale(go, usePedal)
-  }, [usePedal])
+  useEffect(() => showScale(by => latest.current(by), usePedal), [usePedal])
   // Bars since the shape last changed. Count-in bars are negative and do not count.
   const [bars, setBars] = useState(0), bar = useRef(-1)
   useEffect(() => {
@@ -111,21 +130,22 @@ export function ScaleView({ scale, keys, written }: { scale: string; keys?: bool
   }, [m.running, m.bar])
   const choose = (to: string) => { setBars(0); pick(to) }
   const { playing, listening, toggle } = useListen(useStable(shape)), left = every - bars
+  // A run that names the notes of each bar was written for one scale, so it does not go on with another.
+  const change = (to: string) => { if (m.run?.stages.some(x => x.prompts.length)) metronome.stop(); onChange(to) }
   return <div className="scale-view">
+    <ScalePicker value={scale} onChange={change} seven={seven} />
     <div className="scale-now"><button className="secondary big" aria-label="Previous shape" onClick={() => { setBars(0); move(-1) }}><ChevronLeft size={22} /></button>
-      <div aria-live="polite"><strong>{shape.name} shape</strong><span className="muted"><span className="nowrap">{title}</span>, <span className="nowrap">{fretRange(shape)}</span></span></div>
+      <div aria-live="polite"><strong>{called(shape)}</strong><span className="muted"><span className="nowrap">{title}</span>, <span className="nowrap">{fretRange(shape)}</span></span></div>
       <button className="primary big" aria-label="Next shape" onClick={() => { setBars(0); move(1) }}><span className="hide-small">Next shape</span><ChevronRight size={22} /></button></div>
-    <div className="tabs center" role="group" aria-label="Shape, from low to high on the neck">{shapes.map(s => <button key={s.name} aria-pressed={s === shape} className={s === shape ? 'on' : ''} aria-label={`${s.name} shape, ${fretRange(s)}`} onClick={() => choose(s.name)}>{s.name}{minor && <small>m</small>}</button>)}</div>
-    <Fretboard shape={shape} label={label} name={`${title}, ${shape.name} shape`} playing={playing} />
+    <div className="tabs center" role="group" aria-label="Shape, from low to high on the neck">{shapes.map(s => <button key={s.name} aria-pressed={s === shape} className={s === shape ? 'on' : ''} aria-label={`${called(s)}, ${fretRange(s)}`} onClick={() => choose(s.name)}>{s.name}{kind.minor && <small>m</small>}</button>)}</div>
+    <Fretboard shape={shape} label={label} name={`${title}, ${called(shape)}`} playing={playing} />
+    <p className="hint center"><span className="key root" /> Root <span className="key in-chord" /> 3rd, 5th{every > 0 && m.running && m.bar >= 0 && <strong> · {called(next)} in {plural(left, 'bar')}</strong>}</p>
     <Neck scale={scale} shape={shape} />
-    <p className="hint center">{every && m.running && m.bar >= 0 ? <strong>{next.name} shape in {plural(left, 'bar')}, {fretRange(next)}</strong> : <>Next: {next.name} shape, {fretRange(next)}</>}</p>
-    {written && (shape.name !== 'E') && <p className="hint center">The bar-by-bar prompts begin on the lowest note of the E shape. In this shape, follow the fretboard.</p>}
-    <div className="actions center"><label className="inline">Show<select aria-label="What the dots show" value={label} onChange={e => { const l = e.target.value as Label; setLabel(l); remember({ label: l }) }}><option value="fingers">fingers</option><option value="notes">note names</option><option value="degrees">scale degrees</option></select></label>
-      <label className="inline">Change shape<select aria-label="When the metronome changes the shape" value={every} onChange={e => { const n = Number(e.target.value); setEvery(n); setBars(0); remember({ every: n }) }}><option value={0}>when I press Next</option>{[2, 4, 8, 16].map(n => <option key={n} value={n}>every {n} bars</option>)}</select></label>
+    <div className="actions center"><label className="inline">Show<select value={label} onChange={e => { const l = e.target.value as Label; setLabel(l); remember({ label: l }) }}><option value="fingers">Fingers</option><option value="notes">Notes</option><option value="degrees">Degrees</option></select></label>
+      <label className="inline">Next shape<select aria-label="When the metronome changes the shape" value={every} onChange={e => { const n = Number(e.target.value); setEvery(n); setBars(0); remember({ every: n }) }}><option value={0}>By hand</option>{[2, 4, 8, 16].map(n => <option key={n} value={n}>Every {n} bars</option>)}</select></label>
       <button className="secondary" onClick={toggle}>{listening ? <><Square size={14} /> Stop</> : <><Play size={16} /> Hear it</>}</button></div>
-    {!keys && <label className="checkbox-line center"><input type="checkbox" checked={usePedal} onChange={e => { setUsePedal(e.target.checked); remember({ pedal: e.target.checked }) }} /> The pedal and arrow keys change the shape</label>}
-    <p className="hint center"><span className="key root" /> Root <span className="key in-chord" /> Third and fifth <span className="key" /> Other notes. {label === 'fingers' && '1 is your index finger. Where 1 comes twice on a string, slide it.'}</p>
-    <p className="hint center hide-small">{keys ? 'The arrow keys, a pedal, or N and P change the shape.' : 'N and P change the shape too.'}</p>
+    {adding && <AddScale scale={scale} shape={shape} />}
+    {!keys && <label className="checkbox-line center"><input type="checkbox" checked={usePedal} onChange={e => { setUsePedal(e.target.checked); remember({ pedal: e.target.checked }) }} /> Pedal changes the shape</label>}
     {keys && !m.run && <FreeKeys />}
   </div>
 }
@@ -136,26 +156,32 @@ function useStable<T>(value: T): T {
   return ref.current
 }
 
-/** Key and scale, in two menus. */
-export function ScalePicker({ value, onChange, none }: { value: string; onChange: (ref: string) => void; none?: boolean }) {
-  const s = parseScale(value), root = s?.root ?? 'A'
-  return <div className="form-row"><label>Key<select value={root} disabled={!s} onChange={e => onChange(scaleRef(e.target.value, s!.kind.id))}>{NOTES.map(n => <option key={n} value={n}>{keyName(n, !!s?.kind.minor)}</option>)}</select></label>
-    <label>Scale<select value={s?.kind.id ?? ''} onChange={e => onChange(e.target.value && scaleRef(root, e.target.value))}>{none && <option value="">None</option>}{scaleKinds.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></label></div>
+/**
+ * The scale of an exercise. An exercise that is named after one scale keeps it: other scales can be looked at, and added.
+ * Any other exercise remembers what is chosen here. Scale exercises without a scale can be given one.
+ */
+export function ExerciseScale({ exercise: e, keys }: { exercise: Exercise; keys?: boolean }) {
+  const { saveExercise } = useStore(), [scale, setScale] = useState(e.scale), saving = useRef(Promise.resolve())
+  if (!parseScale(scale)) return e.category !== 'scales' ? null : <ScalePicker value="" none onChange={ref => { setScale(ref); void saveExercise(e.id, { ...exerciseInput(e), scale: ref }) }} />
+  const change = (ref: string) => {
+    setScale(ref)
+    // One after the other, so that the last choice is the one that stays.
+    if (!isFixedScale(e)) saving.current = saving.current.then(async () => { await saveExercise(e.id, { ...exerciseInput(e), scale: ref }) })
+  }
+  return <ScaleView scale={scale} keys={keys} onChange={change} seven={needsSeven(e.steps)} adding={keys} />
 }
 
-/** The shapes that belong to an exercise. Scale exercises without a scale can be given one here. */
-export function ExerciseScale({ exercise: e, keys }: { exercise: Exercise; keys?: boolean }) {
-  const { saveExercise } = useStore(), [choice, setChoice] = useState('A|major')
-  if (parseScale(e.scale)) return <ScaleView key={e.scale} scale={e.scale} keys={keys} written={parseSteps(e.steps).some(isBars)} />
-  if (e.category !== 'scales') return null
-  return <details className="learning"><summary>Show a scale on the fretboard</summary><ScalePicker value={choice} onChange={setChoice} /><button className="secondary" onClick={() => void saveExercise(e.id, { ...exerciseInput(e), scale: choice })}>Show {scaleLabel(choice)}</button></details>
+/** For adding: a scale, then all five shapes or one of them. */
+export function ScaleForm({ onDone }: { onDone: () => void }) {
+  const { data } = useStore(), { add } = useAdd(), [id] = useState(newId), [busy, setBusy] = useState(false), [scale, setScale] = useState('A|blues'), [only, setOnly] = useState<string>()
+  const { root, kind } = parseScale(scale)!, made = scaleExercise(root, kind.id, only), own = data.exercises.find(e => !e.archived && e.name === made.name)
+  return <><ScalePicker value={scale} onChange={setScale} />
+    <div className="tabs" role="group" aria-label="Shape"><button type="button" className={only ? '' : 'on'} aria-pressed={!only} onClick={() => setOnly(undefined)}>All 5 shapes</button>{[...'CAGED'].map(n => <button type="button" key={n} aria-pressed={only === n} aria-label={shapeLabel(n, kind.minor)} className={only === n ? 'on' : ''} onClick={() => setOnly(n)}>{n}{kind.minor && <small>m</small>}</button>)}</div>
+    {own ? <a className="secondary full" href={'#/exercises/' + own.id} onClick={onDone}>Open {own.name}</a> : <button className="primary full" disabled={busy} onClick={async () => { setBusy(true); if (await add(made, undefined, id)) onDone(); setBusy(false) }}>Add {made.name}</button>}</>
 }
 
 export function ScalesPage() {
-  const { data } = useStore(), { add } = useAdd(), [scale, setScale] = useState(() => (parseScale(prefs().last) ? prefs().last : 'A|major')), [busy, setBusy] = useState(false)
-  const { root, kind } = parseScale(scale)!, own = data.exercises.find(e => !e.archived && e.name === scaleLabel(scale))
-  const set = (ref: string) => { setScale(ref); remember({ last: ref }) }
-  return <><PageHead title="Scales" sub="Every key in its five CAGED shapes. Move along the neck with Next shape, or let the metronome do it.">
-    {own ? <a className="secondary" href={'#/exercises/' + own.id}>Open the exercise</a> : <button className="primary" disabled={busy} onClick={async () => { setBusy(true); await add(scaleExercise(root, kind.id)); setBusy(false) }}>Practice this today</button>}</PageHead>
-    <Panel><div className="pad"><ScalePicker value={scale} onChange={set} /><p className="hint">{kind.about} Notes: {scaleTones(scale).map(t => t.name).join(' ')}.</p><ScaleView key={scale} scale={scale} keys /><MiniMetronome /></div></Panel></>
+  const [scale, setScale] = useState(() => (parseScale(prefs().last) ? prefs().last : 'A|blues'))
+  return <><PageHead title="Scales" />
+    <Panel><div className="pad"><ScaleView scale={scale} keys adding onChange={ref => { setScale(ref); remember({ last: ref }) }} /><MiniMetronome /></div></Panel></>
 }

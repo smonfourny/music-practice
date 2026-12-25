@@ -103,7 +103,7 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
     <label>How to practice it (optional)<textarea rows={6} maxLength={4000} value={steps} onChange={e => setSteps(e.target.value)} placeholder={'Play: ...\nGoal: ...\nEasier: ...\nHarder: ...\nMore detail, one step on each line'} /></label>
     <details><summary>Let the metronome run it</summary><p className="hint">A step that names a metronome pattern, such as [Backbeat, 8 bars], becomes a stage the metronome can run. Add “+5 BPM” inside the brackets to speed up. Below it you can write what to play in each bar: Bars: Am | Dm | E7 | Am</p>
     <label>Add a metronome pattern<select value="" onChange={e => setSteps(v => `${v}${v && !/\s$/.test(v) ? ' ' : ''}[${e.target.value}]`)}><option value="">Choose a pattern…</option>{drills.map(d => <option key={d.name}>{d.name}</option>)}</select></label></details>
-    {(cat === 'scales' || scale) && <><ScalePicker value={scale} onChange={setScale} none /><p className="hint">With a scale, the exercise shows its five CAGED shapes on the fretboard.</p></>}
+    {(cat === 'scales' || scale) && <fieldset><legend>Scale on the fretboard (optional)</legend><ScalePicker value={scale} onChange={setScale} none /></fieldset>}
     <label>Practice strategy (optional)<textarea rows={2} maxLength={4000} value={strategy} onChange={e => setStrategy(e.target.value)} /></label>
     <div className="chips tight">{strategies.map(s => <button type="button" className="tag button" key={s} onClick={() => setStrategy(v => (v ? v + ', ' + s.toLowerCase() : s))}>{s}</button>)}</div>
     <div className="form-row">

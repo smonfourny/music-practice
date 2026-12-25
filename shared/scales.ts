@@ -33,26 +33,29 @@ const written = {
 
 type Kind = { id: string; name: string; minor: boolean; degrees: string; from: keyof typeof written
   /** Semitones up to the root of the written scale with the same notes, and which of its shapes is E, D, C, A and G here. */
-  up: number; as: string; subcategory: string; about: string }
-const kind = (id: string, name: string, minor: boolean, degrees: string, from: keyof typeof written, up: number, as: string, subcategory: string, about: string): Kind => ({ id, name, minor, degrees, from, up, as, subcategory, about })
+  up: number; as: string; subcategory: string }
+const kind = (id: string, name: string, minor: boolean, degrees: string, from: keyof typeof written, up: number, as: string, subcategory: string): Kind => ({ id, name, minor, degrees, from, up, as, subcategory })
+/** The first five are offered at once, the others behind "More". */
 export const scaleKinds: readonly Kind[] = [
-  kind('major', 'major', false, '1 2 3 4 5 6 7', 'major', 0, 'EDCAG', 'Major scales', 'The scale that the others are compared with.'),
-  kind('natural-minor', 'natural minor', true, '1 2 ♭3 4 5 ♭6 ♭7', 'major', 3, 'GEDCA', 'Minor scales', 'The same notes as the major scale three frets higher.'),
-  kind('harmonic-minor', 'harmonic minor', true, '1 2 ♭3 4 5 ♭6 7', 'harmonic', 0, 'EDCAG', 'Minor scales', 'Natural minor with a raised seventh, which pulls to the root. Jazz players use it over the V chord in minor.'),
-  kind('melodic-minor', 'melodic minor', true, '1 2 ♭3 4 5 6 7', 'melodic', 0, 'EDCAG', 'Minor scales', 'The major scale with a flat third. Jazz players use it in this form both up and down.'),
-  kind('major-pentatonic', 'major pentatonic', false, '1 2 3 5 6', 'pentatonic', 9, 'DCAGE', 'Pentatonic scales', 'The major scale without its fourth and seventh.'),
-  kind('minor-pentatonic', 'minor pentatonic', true, '1 ♭3 4 5 ♭7', 'pentatonic', 0, 'EDCAG', 'Pentatonic scales', 'Natural minor without its second and sixth. The E shape is the well-known box.'),
-  kind('blues', 'blues', true, '1 ♭3 4 ♭5 5 ♭7', 'blues', 0, 'EDCAG', 'Blues scales', 'Minor pentatonic with the flat fifth as a passing note.'),
-  kind('major-blues', 'major blues', false, '1 2 ♭3 3 5 6', 'blues', 9, 'DCAGE', 'Blues scales', 'Major pentatonic with the flat third as a passing note.'),
-  kind('dorian', 'Dorian', true, '1 2 ♭3 4 5 6 ♭7', 'major', 10, 'DCAGE', 'Modes', 'Natural minor with a raised sixth. It fits the ii chord, such as Dm7 in C.'),
-  kind('mixolydian', 'Mixolydian', false, '1 2 3 4 5 6 ♭7', 'major', 5, 'AGEDC', 'Modes', 'The major scale with a flat seventh. It fits the V chord, such as G7 in C.'),
+  kind('blues', 'minor blues', true, '1 ♭3 4 ♭5 5 ♭7', 'blues', 0, 'EDCAG', 'Blues scales'),
+  kind('major-blues', 'major blues', false, '1 2 ♭3 3 5 6', 'blues', 9, 'DCAGE', 'Blues scales'),
+  kind('major', 'major', false, '1 2 3 4 5 6 7', 'major', 0, 'EDCAG', 'Major scales'),
+  kind('natural-minor', 'natural minor', true, '1 2 ♭3 4 5 ♭6 ♭7', 'major', 3, 'GEDCA', 'Minor scales'),
+  kind('harmonic-minor', 'harmonic minor', true, '1 2 ♭3 4 5 ♭6 7', 'harmonic', 0, 'EDCAG', 'Minor scales'),
+  kind('melodic-minor', 'melodic minor', true, '1 2 ♭3 4 5 6 7', 'melodic', 0, 'EDCAG', 'Minor scales'),
+  kind('minor-pentatonic', 'minor pentatonic', true, '1 ♭3 4 5 ♭7', 'pentatonic', 0, 'EDCAG', 'Pentatonic scales'),
+  kind('major-pentatonic', 'major pentatonic', false, '1 2 3 5 6', 'pentatonic', 9, 'DCAGE', 'Pentatonic scales'),
+  kind('dorian', 'Dorian', true, '1 2 ♭3 4 5 6 ♭7', 'major', 10, 'DCAGE', 'Modes'),
+  kind('mixolydian', 'Mixolydian', false, '1 2 3 4 5 6 ♭7', 'major', 5, 'AGEDC', 'Modes'),
 ]
 
-/** A key and a scale, as an exercise stores them: `A|harmonic-minor`. */
-export const scaleRef = (root: string, kindId: string) => `${root}|${kindId}`
+export const mainKinds = scaleKinds.slice(0, 5)
+
+/** A key and a scale, as an exercise stores them: `A|harmonic-minor`, or `A|harmonic-minor|E` for one shape alone. */
+export const scaleRef = (root: string, kindId: string, shape?: string) => [root, kindId, ...(shape ? [shape] : [])].join('|')
 export function parseScale(ref: string) {
-  const [root, id] = ref.split('|'), found = scaleKinds.find(k => k.id === id)
-  return found && NOTES.includes(root) ? { root, kind: found } : null
+  const [root, id, only, more] = ref.split('|'), found = scaleKinds.find(k => k.id === id), shape = shapeNames.find(n => n === only)
+  return found && NOTES.includes(root) && more === undefined && (only === undefined || shape) ? { root, kind: found, shape } : null
 }
 
 const LETTERS = 'CDEFGAB', NATURAL = [0, 2, 4, 5, 7, 9, 11]
@@ -60,7 +63,9 @@ const steps = (degree: string) => NATURAL[Number(degree.at(-1)) - 1] - (degree.l
 const glyph = (n: string) => n.replace('b', '♭').replace('#', '♯')
 /** The key as it is usually written: D♭ major, but C♯ minor. */
 export const keyName = (root: string, minor: boolean) => glyph(minor ? (root === 'Ab' ? 'G#' : root) : root === 'C#' ? 'Db' : root)
-export const scaleLabel = (ref: string) => { const s = parseScale(ref); return s ? `${keyName(s.root, s.kind.minor)} ${s.kind.name}` : '' }
+/** Named after the open chord: Em shape in minor scales, E shape in major ones. */
+export const shapeLabel = (shape: string, minor: boolean) => `${shape}${minor ? 'm' : ''} shape`
+export const scaleLabel = (ref: string) => { const s = parseScale(ref); return s ? `${keyName(s.root, s.kind.minor)} ${s.kind.name}${s.shape ? `, ${shapeLabel(s.shape, s.kind.minor)}` : ''}` : '' }
 
 export type Tone = { degree: string; name: string; pitch: number; chord: boolean }
 /** The notes of a scale, spelled with one letter for each degree. `chord` marks the root, third and fifth. */
@@ -122,18 +127,73 @@ export function scaleShapes(ref: string): ScaleShape[] {
 }
 export const fretRange = (s: ScaleShape) => (s.low ? `frets ${s.low} to ${s.high}` : `open position, up to fret ${s.high}`)
 
-const scaleSteps = `The fretboard above shows this scale in five shapes, called CAGED after the open chords that they surround. The darkest dots are the root.
-Choose one shape and learn it slowly without a click. Start on the lowest root, go up to the highest note, down to the lowest one, and back to the root.
-Play it like that with the [Steady click, 16 bars], one note on each click. Pick strictly down, up, down, up.
-Play two notes on each click for [Steady click, 16 bars]. Let your foot mark the click.
-Join it to its neighbor with the [Backbeat, 16 bars]: go up in this shape, press Next shape, and come down in the new one.
-Got it when: you can begin on any root in the shape, and move to the next shape without a stop.
-Easier: use only the three highest strings, or stay with one shape for a few days.
-Harder: let the metronome change the shape every two bars, or play in thirds.`
-/** A complete exercise for one key and scale. It covers all five shapes, so none is chosen here. */
-export function scaleExercise(root: string, kindId: string) {
-  const scale = scaleRef(root, kindId), s = parseScale(scale)
+const allShapes = `Play: lowest root, up, down, back to the root
+[Steady click, 16 bars]: one note per click
+[Steady click, 16 bars]: two notes per click
+[Backbeat, 16 bars]: up one shape, down the next
+Goal: no stop between shapes
+Easier: the three highest strings only
+Harder: change shape every 2 bars`
+const oneShape = `Play: lowest root, up, down, back to the root
+[Steady click, 16 bars]: one note per click
+[Steady click, 16 bars]: two notes per click
+[Backbeat, 16 bars]: the same, with the click on 2 and 4
+Goal: start on any root, no stops
+Easier: the three highest strings only
+Harder: play it in thirds`
+const exercise = (name: string, subcategory: string, steps: string, scale: string, bpm: number, links: Link[] = []) =>
+  ({ name, category: 'scales', subcategory, objective: '', steps, minutes: 5, bpm, mode: 'spaced' as const, links, scale })
+/** An exercise for one key and scale: all five shapes, or a single one. */
+export function scaleExercise(root: string, kindId: string, shape?: string) {
+  const scale = scaleRef(root, kindId, shape), s = parseScale(scale)
   if (!s) throw new Error('Unknown scale: ' + scale)
-  return { name: scaleLabel(scale), category: 'scales', subcategory: s.kind.subcategory, objective: 'Play it evenly in each of the five CAGED shapes, and move between them.',
-    steps: scaleSteps, minutes: 5, bpm: 60, mode: 'spaced' as const, links: [] as Link[], scale }
+  return exercise(scaleLabel(scale), s.kind.subcategory, shape ? oneShape : allShapes, scale, 60)
+}
+
+/** These are not named after a scale: the player changes the key, scale and shape on the exercise itself. */
+export const scaleShapesExercise = exercise('Scale shapes', '', allShapes, 'A|major', 60)
+const howToPractice: Link = { label: 'Jens Larsen: How to practice your scales and why', url: 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/' }
+export const scaleWork = [
+  exercise('Scale in thirds', 'Exercises in thirds', `Play: skip one scale note each time
+[Steady click, 16 bars]: two notes per click, lower one first
+Bars: Scale thirds
+[Steady click, 16 bars]: higher one first
+Bars: Scale thirds turned
+[Steady click, 16 bars]: one pair up, the next one down
+Bars: Scale thirds alternating
+Goal: know the next note before you play it
+Easier: one note per click
+Harder: triplets, or another shape`, 'A|major', 60, [howToPractice]),
+  exercise('Scale in arpeggios', 'Arpeggios', `Play: a seventh chord on every scale note
+[Steady click, 16 bars]: up, one note per click
+Bars: Scale arpeggios
+[Steady click, 16 bars]: down
+Bars: Scale arpeggios down
+[Steady click, 16 bars]: one chord up, the next one down
+Bars: Scale arpeggios alternating
+Goal: name each chord as you play it
+Easier: three notes of each chord, then rest
+Harder: two notes per click`, 'A|major', 80, [{ label: 'Jens Larsen: Diatonic arpeggios', url: 'https://jenslarsen.nl/diatonic-arpeggios-use-practice/' }, howToPractice]),
+]
+/** An exercise made for one scale keeps it. The others take whatever scale the player chooses. */
+export const isFixedScale = (e: { name: string; scale: string }) => !!e.scale && e.name === scaleLabel(e.scale)
+export const needsSeven = (steps: string) => /^Bars: Scale arpeggios/im.test(steps)
+
+const sevenths: Record<string, string> = { '4 7 11': 'maj7', '4 7 10': '7', '3 7 10': 'm7', '3 6 10': 'm7♭5', '3 6 9': 'dim7', '3 7 11': 'm(maj7)', '4 8 11': 'maj7♯5' }
+/** What to play in each bar, for a `Bars:` line that names one of these. Null when it names none, or no scale is known. */
+export function scalePrompts(name: string, ref = ''): string[] | null {
+  const m = /^scale (thirds|arpeggios)(?: (turned|down|alternating))?$/i.exec(name.trim()), tones = scaleTones(ref), n = tones.length
+  if (!m || !n) return m ? [] : null
+  const how = m[2]?.toLowerCase(), note = (i: number) => tones[i % n].name, flip = (i: number) => how === 'alternating' ? i % 2 === 1 : !!how
+  if (m[1].toLowerCase() === 'arpeggios') return n !== 7 ? [] : Array.from({ length: 8 }, (_, i) => {
+    const chord = [0, 2, 4, 6].map(x => tones[(i + x) % 7]), type = sevenths[chord.slice(1).map(t => (t.pitch - chord[0].pitch + 12) % 12).join(' ')]
+    return `${chord[0].name}${type}: ${(flip(i) ? [...chord].reverse() : chord).map(t => t.name).join(' ')}`
+  })
+  // Two bars up from the root and two back down. Scales with fewer notes end each half with a rest.
+  const half = (list: number[], down: boolean) => {
+    const pairs = list.map(i => ((down !== flip(i)) ? [i + 2, i] : [i, i + 2]).map(note).join(' ')), first = pairs.slice(0, 4), second = pairs.slice(4)
+    return [first.join(', '), [...second, ...(second.length < 4 ? ['then rest'] : [])].join(', ')]
+  }
+  const up = Array.from({ length: n + 1 }, (_, i) => i)
+  return [...half(up, false), ...half([...up].reverse(), true)]
 }

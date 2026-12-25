@@ -22,14 +22,14 @@ function TempoRow() {
 const BARS = 'practice-room-stage-bars'
 const savedBars = () => { try { return Number(localStorage.getItem(BARS)) || 16 } catch { return 16 } }
 /** Starts the exercise's own metronome run. False when its steps name no pattern. */
-export function runExercise({ steps, bpm }: { steps: string; bpm?: number }, stage = 0) {
-  const stages = stagesOf(steps, { bpm: bpm ?? metronome.state.config.bpm, bars: savedBars() })
+export function runExercise({ steps, bpm, scale }: { steps: string; bpm?: number; scale?: string }, stage = 0) {
+  const stages = stagesOf(steps, { bpm: bpm ?? metronome.state.config.bpm, bars: savedBars(), scale })
   if (stages.length) metronome.startRun(stages, stage)
   return stages.length > 0
 }
 
 /** How to do an exercise. The patterns named in the text are buttons: a stage starts the run there, others just play. */
-export function Steps({ exercise: e }: { exercise: { steps: string; bpm?: number } }) {
+export function Steps({ exercise: e }: { exercise: { steps: string; bpm?: number; scale?: string } }) {
   const m = useMetronome(), lines = parseSteps(e.steps), stages = stageLines(lines), now = m.running ? drillOf(m.config) : undefined
   const show = (l: Line) => l.parts.map((p, i) => {
     if (!p.tag) return <span key={i}>{p.text}</span>
@@ -45,7 +45,7 @@ export function Steps({ exercise: e }: { exercise: { steps: string; bpm?: number
 }
 
 /** Runs the exercise: what to do now, bar by bar, and what comes next. `keys` lets the arrow keys or a pedal change stage. */
-export function Runner({ exercise: e, keys }: { exercise: { steps: string; bpm?: number }; keys?: boolean }) {
+export function Runner({ exercise: e, keys }: { exercise: { steps: string; bpm?: number; scale?: string }; keys?: boolean }) {
   const m = useMetronome(), run = m.run, [bars, setBars] = useState(savedBars)
   const names = stageLines(parseSteps(e.steps)).map(l => l.parts.find(p => p.tag)!.text)
   if (!names.length) return null

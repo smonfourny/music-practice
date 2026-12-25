@@ -1,5 +1,5 @@
 // Pure practice logic shared by the browser and the Worker. No I/O here.
-import { scaleExercise } from './scales'
+import { scaleShapesExercise, scaleWork } from './scales'
 import { jazzExercises } from './jazz'
 
 export const ratings = ['struggled', 'needs-work', 'comfortable', 'solid'] as const
@@ -297,15 +297,6 @@ Bars: Low E: 5 6 7 8 | A: 5 6 7 8 | D: 5 6 7 8 | G: 5 6 7 8 | B: 5 6 7 8 | High 
 [Steady click, +4 BPM]: the same, a little faster.
 [Steady click, +8 BPM]: once more, if your hands are loose.
 Keep your fingers close to the strings. If a hand or shoulder tightens, stop and shake it out.`,
-  'A major scale': `Put your middle finger on fret 5 of the low E string. That is A, and your index finger covers fret 4.
-Learn the frets without a click, from low to high: low E 5 7, A 4 5 7, D 4 6 7, G 4 6 7, B 5 7, high E 4 5.
-Start the [Steady click, 16 bars] and play one note on each click, up and back down, twice. Pick strictly down, up, down, up, also when you change strings.
-Bars: Low E 5 7, A 4 5 | A 7, D 4 6 7 | G 4 6 7, B 5 | B 7, high E 4 5 4 | B 7 5, G 7 6 | G 4, D 7 6 4 | A 7 5 4, low E 7 | Low E 5, then rest
-Go up and down twice more, a little faster: [Steady click, 16 bars, +5 BPM].
-And again: [Steady click, 16 bars, +10 BPM].
-Got it when: you can go up and down twice without a stop, and nobody could hear where you change strings.
-Easier: learn the lowest three strings first, then add one string at a time.
-Harder: say each note name as you play it, or start from a note other than A.`,
   'Internal pulse': `Play: strum one chord on every beat, without stopping. The clicks get fewer, and you keep the beat.
 Goal: every click lands exactly on your strum.
 Easier: go back a stage, or speed up. Shorter gaps are easier.
@@ -345,28 +336,6 @@ A7 is D 5 and G 6. D7 is D 4 and G 5. E7 is D 6 and G 7.
 Bars: A7: D 5, G 6 | A7: D 5, G 6 | A7: D 5, G 6 | A7: D 5, G 6 | D7: D 4, G 5 | D7: D 4, G 5 | A7: D 5, G 6 | A7: D 5, G 6 | E7: D 6, G 7 | D7: D 4, G 5 | A7: D 5, G 6 | A7: D 5, G 6
 [Steady click, 24 bars, 80 BPM]: single notes. Land on one of the two at every chord change.
 [Backbeat, 24 bars, 80 BPM]: improvise, and keep landing on them.`,
-  'Major scale in thirds': `This uses the A major scale from fret 4 to 7. Low E 5 7, A 4 5 7, D 4 6 7, G 4 6 7, B 5 7, high E 4 5.
-A third skips one scale note: A to C♯, B to D, C♯ to E. Say the note names as you play. Knowing them matters more than speed.
-Play every third upward with the [Steady click, 16 bars]: two notes on each click, up through the scale and back down.
-Bars: A C♯, B D, C♯ E, D F♯ | E G♯, F♯ A, G♯ B, A C♯ | B D, C♯ E, D F♯, E G♯ | F♯ A, then rest | A F♯, G♯ E, F♯ D, E C♯ | D B, C♯ A, B G♯, A F♯ | G♯ E, F♯ D, E C♯, D B | C♯ A, then rest
-Turn each third around with the [Steady click, 16 bars], so that the higher note comes first on the way up.
-Bars: C♯ A, D B, E C♯, F♯ D | G♯ E, A F♯, B G♯, C♯ A | D B, E C♯, F♯ D, G♯ E | A F♯, then rest | F♯ A, E G♯, D F♯, C♯ E | B D, A C♯, G♯ B, F♯ A | E G♯, D F♯, C♯ E, B D | A C♯, then A
-Alternate, one third up and the next one down, with the [Steady click, 16 bars].
-Bars: A C♯, D B, C♯ E, F♯ D | E G♯, A F♯, G♯ B, C♯ A | B D, E C♯, D F♯, G♯ E | F♯ A, then rest | A F♯, E G♯, F♯ D, C♯ E | D B, A C♯, B G♯, F♯ A | G♯ E, D F♯, E C♯, B D | C♯ A, then rest
-Got it when: you can play all three versions without a stop, and you know which note comes next before you play it.
-Easier: play one note on each click, stay on the first stage, or use only the lowest three strings.
-Harder: play other scales or another position the same way, or make the thirds triplets.`,
-  'Major scale in arpeggios': `Build a chord on every note of the scale by taking every other note, four in all. In A major that gives Amaj7, Bm7, C♯m7, Dmaj7, E7, F♯m7 and G♯m7♭5.
-Stay in the A major position from fret 4 to 7. Low E 5 7, A 4 5 7, D 4 6 7, G 4 6 7, B 5 7, high E 4 5. Find each chord there slowly before you start the click.
-Play each arpeggio upward with the [Steady click, 16 bars]: one note on each click, one chord in each bar.
-Bars: Amaj7: A C♯ E G♯ | Bm7: B D F♯ A | C♯m7: C♯ E G♯ B | Dmaj7: D F♯ A C♯ | E7: E G♯ B D | F♯m7: F♯ A C♯ E | G♯m7♭5: G♯ B D F♯ | Amaj7: A C♯ E G♯
-Play each one from the top down with the [Steady click, 16 bars].
-Bars: Amaj7: G♯ E C♯ A | Bm7: A F♯ D B | C♯m7: B G♯ E C♯ | Dmaj7: C♯ A F♯ D | E7: D B G♯ E | F♯m7: E C♯ A F♯ | G♯m7♭5: F♯ D B G♯ | Amaj7: G♯ E C♯ A
-Go up one chord and down the next with the [Steady click, 16 bars].
-Bars: Amaj7: A C♯ E G♯ | Bm7: A F♯ D B | C♯m7: C♯ E G♯ B | Dmaj7: C♯ A F♯ D | E7: E G♯ B D | F♯m7: E C♯ A F♯ | G♯m7♭5: G♯ B D F♯ | Amaj7: G♯ E C♯ A
-Got it when: the chords follow each other without a gap, and you can name each one as you play it.
-Easier: play only the first three notes of each chord and rest on the fourth click.
-Harder: play two notes on each click, change the order of the notes, or mix one arpeggio into a line of scale notes.`,
   'Sixteenth-note rhythm': `Play: four even strums per beat, down up down up. Then leave out every "e".
 Goal: evenly spaced strums, and a hand that never slows down.
 Easier: slow down until you can say the count.
@@ -406,12 +375,12 @@ Work on one or two of them, slowly and in small pieces.
 Join each spot up: add the bar before it and the bar after it.
 Finish with one more run.`
 
-const starter = (name: string, categoryId: string, subcategory: string, objective: string, minutes: number, bpm?: number, mode: Mode = 'spaced', links: Link[] = [], scale = '') =>
-  ({ name, category: categoryId, subcategory, objective, steps: howTo[name], minutes, bpm, mode, links, scale })
+const starter = (name: string, categoryId: string, subcategory: string, objective: string, minutes: number, bpm?: number, mode: Mode = 'spaced', links: Link[] = []) =>
+  ({ name, category: categoryId, subcategory, objective, steps: howTo[name], minutes, bpm, mode, links, scale: '' })
 /** The six that a new account can start with. */
 export const starterExercises = [
   starter('Chromatic warm-up', 'warmup', 'Chromatic exercises', 'Keep both hands relaxed; focus on even articulation.', 3, 60, 'routine'),
-  starter('A major scale', 'scales', 'Major scales', 'Ascending and descending, with consistent alternate picking.', 4, 80, 'spaced', [], 'A|major'),
+  scaleShapesExercise,
   starter('Internal pulse', 'rhythm', 'Internal pulse', 'Keep the beat while the metronome gives fewer clicks. Move: tap, sway or walk.', 4, 70, 'routine'),
   starter('Eighth-note rhythm', 'rhythm', 'Eighth-note rhythms', 'Count aloud and feel the downbeat before playing.', 3, 70),
   starter('Notes on the fretboard', 'reading', 'Notes on the fretboard', 'Find notes without counting frets.', 4),
@@ -442,18 +411,13 @@ export function hardPart(data: { exercises: Exercise[]; pieces: Piece[]; categor
   return { existing, input: { name, category: parent.category, subcategory, pieceId: parent.pieceId, minutes: DEFAULT_MINUTES, bpm: parent.bpm, mode: 'spaced' as const } }
 }
 
-const larsen = (label: string, url: string): Link => ({ label: 'Jens Larsen: ' + label, url })
 /** Everything the app can offer, in the order it is shown. The texts are our own. The links are what they are based on, and where to learn more. */
 export const readyMade = [
   ...starterExercises,
   starter('Sixteenth-note rhythm', 'rhythm', 'Sixteenth-note rhythms', 'Strum four even parts in each beat, and leave some out.', 5, 60),
   starter('Triplet rhythm', 'rhythm', 'Triplet rhythms', 'Strum three even parts in each beat.', 5, 60),
   starter('Swing and the Charleston', 'rhythm', 'Swing rhythms', 'Feel swing eighths, and play the most common comping rhythm.', 5, 100),
-  starter('Major scale in thirds', 'scales', 'Exercises in thirds', 'Hear and play the scale in thirds, the building blocks of its chords.', 5, 60, 'spaced', [
-    larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')], 'A|major'),
-  starter('Major scale in arpeggios', 'scales', 'Arpeggios', 'Play the seventh chord that belongs to each note of the scale.', 5, 80, 'spaced', [
-    larsen('Diatonic arpeggios', 'https://jenslarsen.nl/diatonic-arpeggios-use-practice/'), larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')], 'A|major'),
-  scaleExercise('A', 'harmonic-minor'),
+  ...scaleWork,
   ...jazzExercises,
 ]
 /** The first practice day after today on which nothing else is started, so that new material arrives one at a time. */

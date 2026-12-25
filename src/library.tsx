@@ -52,16 +52,19 @@ export function ExercisePage({ id }: { id: string }) {
   if (!e) return <><PageHead title="Exercise not found" /><a className="secondary" href="#/exercises">Back to exercises</a></>
   const logs = data.logs.filter(l => l.exerciseId === id), total = logs.reduce((n, l) => n + (l.minutes ?? 0), 0), piece = data.pieces.find(p => p.id === e.pieceId)
   const rated = [...logs].reverse().filter(l => l.startRating ?? l.rating).slice(-14)
+  // The fretboard is what people open a scale for, so it comes first.
+  const practice = <Panel title="How to practice it" side={<button className="subtle" onClick={() => setEditing(true)}>{e.steps ? 'Edit' : 'Add steps'}</button>}><div className="pad">{e.steps && <Runner exercise={e} keys />}<ExerciseScale exercise={e} keys />{e.steps ? <Steps exercise={e} /> : <p className="hint">Nothing here yet. Write down what to play, how to know that you have it, and how to make it easier or harder.</p>}</div></Panel>
   return <><a className="back" href="#/exercises">← Exercises</a>
     <PageHead title={e.name} sub={[category?.name, e.subcategory, !isWhole(e) && piece?.name].filter(Boolean).join(' · ')}>
       <button className="primary" onClick={() => setLog('new')}><Plus size={17} /> Log practice</button>{!isWhole(e) && !e.archived && <a className="secondary" href={'#/spot/' + e.id}>Drill it</a>}<button className="secondary" onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>
       <button className="secondary" onClick={async () => { if (await saveExercise(e.id, { ...exerciseInput(e), archived: !e.archived })) say(e.archived ? 'Restored' : 'Archived. Its history is kept.') }}>{e.archived ? <><ArchiveRestore size={15} /> Restore</> : <><Archive size={15} /> Archive</>}</button></PageHead>
+    {e.scale && practice}
     <div className="metrics"><div className="metric"><span className="metric-label">Next session</span><strong className="words">{dueText(e)}</strong><span className="muted">{e.mode === 'spaced' ? phase(e.schedule.step) : ''}</span></div>
       <div className="metric"><span className="metric-label">Tempo</span><strong>{e.bpm ?? '–'}<small> {e.targetBpm ? `/ ${e.targetBpm} BPM` : 'BPM'}</small></strong>{e.bpm && e.targetBpm ? <progress value={Math.min(e.bpm, e.targetBpm)} max={e.targetBpm} aria-label="Tempo against target" /> : <span className="muted">No target set</span>}</div>
       <div className="metric"><span className="metric-label">Practiced</span><strong>{logs.length}<small> {logs.length === 1 ? 'time' : 'times'}</small></strong><span className="muted">{minutesText(total)} in all</span></div></div>
     {(e.objective || e.strategy || e.links.length > 0 || e.chords.length > 0) && <Panel><div className="pad stack">{e.objective && <p><strong>Objective:</strong> {e.objective}</p>}{e.strategy && <p><strong>Strategy:</strong> {e.strategy}</p>}<Links links={e.links} />
       <ChordStrip refs={e.chords} onRemove={ref => void saveExercise(e.id, { ...exerciseInput(e), chords: e.chords.filter(x => x !== ref) })} /></div></Panel>}
-    <Panel title="How to practice it" side={<button className="subtle" onClick={() => setEditing(true)}>{e.steps ? 'Edit' : 'Add steps'}</button>}><div className="pad">{e.steps && <Runner exercise={e} keys />}<ExerciseScale exercise={e} keys />{e.steps ? <><Steps exercise={e} /></> : <p className="hint">Nothing here yet. Write down what to play, how to know that you have it, and how to make it easier or harder.</p>}</div></Panel>
+    {!e.scale && practice}
     <TempoChart logs={logs} target={e.targetBpm} />
     {rated.length > 0 && <Panel title="What lasted" sub="First-try rating of each session, or the final one when there was no first try"><ol className="retention">{rated.map(l => { const r = (l.startRating ?? l.rating)!; return <li key={l.id} className={r}><span>{ratingLabel[r]}</span><small>{showDate(l.date, { month: 'short', day: 'numeric' })}</small></li> })}</ol></Panel>}
     <Panel title="History">{logs.map(l => <LogRow key={l.id} log={l} category={category} showDay onEdit={() => setLog(l)} />)}{!logs.length && <p className="empty">No practice logged yet.</p>}</Panel>
