@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Archive, ArchiveRestore, ExternalLink, Pause, Pencil, Play, Plus } from 'lucide-react'
-import { isRestDay, isWhole, nextPracticeDay, phase, quietDay, readyMade, resumeDates, type Exercise, type Link, type Log, type Piece } from '../shared/domain'
+import { isRestDay, isWhole, nextPracticeDay, phase, resumeDates, type Exercise, type Link, type Log, type Piece } from '../shared/domain'
 import { metronome } from './metronome'
 import { Runner, Steps } from './metronome-view'
 import { TempoChart } from './charts'
 import { ChordStrip } from './chords'
+import { AddDialog } from './add'
 import { ExerciseDialog, LogDialog, PieceDialog } from './forms'
-import { exerciseInput, newId, useStore, useToday } from './store'
-import { Dialog, Dot, LogRow, minutesText, PageHead, Panel, ratingLabel, relativeDay, showDate, text, useSubmit } from './ui'
+import { exerciseInput, useStore, useToday } from './store'
+import { Dot, LogRow, minutesText, PageHead, Panel, ratingLabel, relativeDay, showDate, text, useSubmit } from './ui'
 
 const Links = ({ links }: { links: Link[] }) => links.length ? <p className="links">{links.map((l, i) => <a key={i} href={l.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> {l.label || new URL(l.url).hostname}</a>)}</p> : null
 
@@ -36,31 +37,9 @@ export function ExercisesPage() {
         {!list.length && <p className="empty">Nothing here yet.</p>}</Panel>
     })}
     {!shown.length && (q || archived) && <Panel><p className="empty">No exercise matches.</p></Panel>}
-    {browsing && <ReadyMadeDialog onClose={() => setBrowsing(false)} />}
-    {adding && <ExerciseDialog category={adding === true ? undefined : adding} onClose={() => setAdding(null)} />}
+    {browsing && <AddDialog start="ready" onClose={() => setBrowsing(false)} />}
+    {adding && <AddDialog start={adding === true ? 'menu' : `category:${adding}`} onClose={() => setAdding(null)} />}
     {logging && <LogDialog exercise={logging} onClose={() => setLogging(null)} />}</>
-}
-
-/** The exercises that come with the app. A new one can join today, or wait for a day on which nothing else is new. */
-function ReadyMadeDialog({ onClose }: { onClose: () => void }) {
-  const { data, save, saveExercise, say } = useStore(), today = useToday(), [busy, setBusy] = useState('')
-  // What is not in the library yet comes first. The order stays put while exercises are added.
-  const [list] = useState(() => { const has = (e: { name: string }) => data.exercises.some(x => x.name === e.name); return [...readyMade.filter(e => !has(e)), ...readyMade.filter(has)] })
-  const home = (id: string) => data.categories.find(c => c.id === id) ?? data.categories.find(c => !c.archived)
-  const later = quietDay(data.exercises, today, d => isRestDay(d, data.settings, data.days.find(p => p.date === d)))
-  const add = async (e: (typeof readyMade)[number], day: string) => {
-    const category = home(e.category)
-    if (!category) return
-    setBusy(e.name)
-    // A category from before this exercise existed may lack its subcategory.
-    const known = category.id !== e.category || category.subcategories.includes(e.subcategory) || category.subcategories.length >= 60
-    if ((known || await save('categories', category.id, { ...category, subcategories: [...category.subcategories, e.subcategory] }))
-      && await saveExercise(newId(), { ...e, category: category.id, startDue: day })) say(day === today ? 'Added to today.' : `Added. First practice: ${showDate(day)}.`)
-    setBusy('')
-  }
-  return <Dialog title="Ready-made exercises" onClose={onClose}><p>Each one comes with steps, and with a metronome that runs them. Start one today, or later, on the next day without other new material. Once added, an exercise is yours to edit.</p>
-    <div className="ready">{list.map(e => { const own = data.exercises.find(x => x.name === e.name); return <div className="simple-row" key={e.name}><div className="grow"><strong>{e.name}</strong><p>{e.objective}</p><p className="detail"><Dot category={home(e.category)} />{[home(e.category)?.name, `${e.minutes} min`].filter(Boolean).join(' · ')}</p></div>
-      {own ? <a className="secondary small" href={'#/exercises/' + own.id} aria-label={'Open ' + e.name}>Open</a> : <div className="actions"><button className="primary small" disabled={!!busy} aria-label={`Start ${e.name} today`} onClick={() => void add(e, today)}>Start today</button><button className="secondary small" disabled={!!busy} aria-label={`Start ${e.name} later`} onClick={() => void add(e, later)}>{showDate(later, { weekday: 'short', month: 'short', day: 'numeric' })}</button></div>}</div> })}</div></Dialog>
 }
 
 export function ExercisePage({ id }: { id: string }) {
@@ -115,7 +94,7 @@ export function RepertoirePage() {
         <button className="subtle" onClick={() => setPassage(p.id)}><Plus size={16} /> Add passage</button></Panel>
     })}
     {!data.pieces.some(p => p.archived === archived) && <Panel><p className="empty">{archived ? 'No archived pieces.' : 'Add a piece that you are learning.'}</p></Panel>}
-    {piece && <PieceDialog piece={piece === 'new' ? undefined : piece} onClose={() => setPiece(null)} />}
-    {passage && <ExerciseDialog pieceId={passage} onClose={() => setPassage(null)} />}
+    {piece && (piece === 'new' ? <AddDialog start="piece" onClose={() => setPiece(null)} /> : <PieceDialog piece={piece} onClose={() => setPiece(null)} />)}
+    {passage && <AddDialog start="part" pieceId={passage} onClose={() => setPassage(null)} />}
     {logging && <LogDialog pieceId={logging} onClose={() => setLogging(null)} />}</>
 }

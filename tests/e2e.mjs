@@ -92,7 +92,7 @@ try {
   await step('a piece and its passage can be suspended and resumed', async () => {
     await go(page, 'repertoire')
     await page.getByRole('button', { name: 'Add piece' }).click()
-    await page.getByLabel('Title').fill('Blue Bossa'); await page.getByRole('button', { name: 'Save piece' }).click()
+    await page.getByLabel('Title').fill('Blue Bossa'); await page.getByRole('dialog').getByRole('button', { name: 'Add to today' }).click()
     // The piece is in today's plan by itself, and the add dialog is of use even when nothing is left to add.
     await go(page, 'today'); await page.getByRole('link', { name: 'Blue Bossa', exact: true }).waitFor()
     await page.getByRole('button', { name: 'Add to today' }).click(); await page.getByText('already in today').waitFor()
@@ -101,7 +101,7 @@ try {
     await page.getByRole('button', { name: 'Add to today' }).click(); await shot(page, 'add'); await page.getByRole('dialog').getByRole('button', { name: 'Blue Bossa' }).click()
     await page.getByRole('button', { name: 'Close' }).click(); await page.getByRole('link', { name: 'Blue Bossa', exact: true }).waitFor()
     await go(page, 'repertoire'); await page.getByRole('link', { name: 'Whole piece' }).waitFor()
-    await page.getByRole('button', { name: 'Add passage' }).click()
+    await page.getByRole('button', { name: 'Add passage' }).click(); await page.getByLabel('Which part?').waitFor(); await page.getByRole('button', { name: /^Custom/ }).click()
     await page.getByRole('textbox', { name: 'Name' }).fill('Blue Bossa bridge'); await page.getByLabel('Target BPM').fill('140'); await page.getByRole('button', { name: 'Save exercise' }).click()
     await page.getByRole('link', { name: 'Blue Bossa bridge' }).waitFor()
     await page.getByRole('button', { name: 'Suspend' }).click()
@@ -327,7 +327,7 @@ try {
     await go(page, 'exercises/' + ids['Blues guide tones']); await page.getByRole('button', { name: 'Run it' }).click(); await page.getByText('A7: D 5, G 6').first().waitFor(); await shot(page, 'steps-blues')
     // Editing: a pattern that is added becomes a stage.
     await page.getByRole('button', { name: 'Stop the run' }).click(); await go(page, 'exercises/cc')
-    await page.getByRole('button', { name: 'Add steps' }).click(); await page.getByLabel(/^How to practice it/).fill('Change chords with the'); await page.getByLabel('Add a metronome pattern').selectOption('Offbeats'); await shot(page, 'steps-edit')
+    await page.getByRole('button', { name: 'Add steps' }).click(); await page.getByLabel(/^How to practice it/).fill('Change chords with the'); await page.getByText('Let the metronome run it').last().click(); await page.getByLabel('Add a metronome pattern').selectOption('Offbeats'); await shot(page, 'steps-edit')
     await page.getByRole('button', { name: 'Save exercise' }).click(); await page.getByRole('button', { name: 'Start the metronome: Offbeats' }).waitFor()
     // In a session the pedal moves between stages, a pause remembers the stage, and after the last one the pedal goes on.
     await page.evaluate(async id => {
@@ -357,6 +357,21 @@ try {
     await page.getByRole('button', { name: 'Stop the run' }).click()
     assert(await page.evaluate(async () => (await (await fetch('/api/data')).json()).categories.find(x => x.id === 'scales').subcategories.includes('Arpeggios')))
     await go(page, 'today'); assert.equal(await page.locator('.agenda li').count(), planned + 1)
+  })
+  await step('adding something takes one or two choices', async () => {
+    const dialog = page.getByRole('dialog'), open = async () => { await go(page, 'exercises'); await page.getByRole('button', { name: 'Add exercise' }).click(); await dialog.getByText('A rhythm').waitFor() }
+    const all = () => page.evaluate(async () => (await (await fetch('/api/data')).json()).exercises)
+    await open(); await shot(page, 'add'); await dialog.getByRole('button', { name: /^Chords/ }).click()
+    await dialog.getByRole('button', { name: 'Leave out B♭m7' }).waitFor()
+    await dialog.getByLabel('Chord name').fill('G7'); await dialog.getByRole('button', { name: 'Use G7', exact: true }).first().click(); await shot(page, 'add-chords')
+    await dialog.getByRole('button', { name: 'Add to today' }).click(); await page.getByRole('link', { name: 'Chord changes: B♭m7, C♯, G7' }).click()
+    await page.getByRole('button', { name: 'Run it' }).click(); await page.getByText('B♭m7', { exact: true }).first().waitFor(); await page.getByRole('button', { name: 'Stop the run' }).click()
+    await open(); await dialog.getByRole('button', { name: /^A rhythm/ }).click(); await shot(page, 'add-rhythm'); await dialog.getByRole('button', { name: 'Start Triplet rhythm today' }).click(); await dialog.getByRole('link', { name: 'Open Triplet rhythm' }).waitFor()
+    await dialog.getByRole('button', { name: 'Back' }).click(); await dialog.getByRole('button', { name: /^Something else/ }).click(); await dialog.getByLabel('What is it called?').fill('Travis picking'); await dialog.getByRole('button', { name: 'Add to today' }).click(); await page.getByRole('link', { name: 'Travis picking' }).waitFor()
+    await open(); await dialog.getByRole('button', { name: /^Part of a piece/ }).click(); await dialog.getByLabel('Piece').selectOption({ label: 'Etude' }); await dialog.getByLabel('Which part?').fill('coda'); await dialog.getByRole('button', { name: 'Add to today' }).click(); await page.getByRole('link', { name: 'Etude: coda' }).waitFor()
+    await open(); await dialog.getByRole('button', { name: /^Custom/ }).click(); await page.getByRole('textbox', { name: 'Name' }).waitFor(); await page.keyboard.press('Escape')
+    const found = (await all()).filter(e => /^(Chord changes|Triplet|Travis|Etude: coda)/.test(e.name)), today = await page.evaluate(() => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-') })
+    assert.deepEqual(found.map(e => e.schedule.due), [today, today, today, today]); assert.equal(found.find(e => e.name === 'Etude: coda').pieceId, 'etude')
   })
   await step('losing the connection keeps the form open and says so', async () => {
     await go(page, 'today'); await page.context().setOffline(true)

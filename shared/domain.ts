@@ -359,6 +359,33 @@ Bars: Amaj7: A C♯ E G♯ | Bm7: A F♯ D B | C♯m7: C♯ E G♯ B | Dmaj7: C�
 Got it when: the chords follow each other without a gap, and you can name each one as you play it.
 Easier: play only the first three notes of each chord and rest on the fourth click.
 Harder: play two notes on each click, change the order of the notes, or mix one arpeggio into a line of scale notes.`,
+  'Sixteenth-note rhythm': `Mute the strings with your left hand.
+Count aloud with the [Steady click, 2 bars]: "1 e and a, 2 e and a, 3 e and a, 4 e and a". That is four even parts in each beat.
+Strum all of them for [Steady click, 8 bars]: down on the number, up on "e", down on "and", up on "a". Make small movements from the wrist.
+Leave out every "e" for [Steady click, 16 bars], but keep the hand moving. You play down, down up on each beat.
+Bars: 1 and a, 2 and a, 3 and a, 4 and a
+Hold a chord and keep the pattern going over the [Backbeat, 16 bars].
+Got it when: all the strums are evenly spaced, and your hand moves at the same speed when it misses the strings.
+Easier: slow down until the count is comfortable to say.
+Harder: change chords every bar, or leave out other strums.`,
+  'Triplet rhythm': `Mute the strings with your left hand.
+Count aloud with the [Steady click, 2 bars]: "1 and a, 2 and a, 3 and a, 4 and a", with three even parts in each beat.
+Strum all of them for [Steady click, 16 bars]: down up down, up down up. The strum on the beat changes direction every time.
+Make the strum on each click a little louder for [Steady click, 16 bars], also when it is an upstroke.
+Hold a chord and keep going over the [Backbeat, 16 bars].
+Got it when: the three parts are even, and you hear the beat clearly on the upstrokes too.
+Easier: use only downstrokes at a slower tempo.
+Harder: play one bar of eighth notes and one bar of triplets in turn.`,
+  'Swing and the Charleston': `Swing eighth notes are long and short. Divide the beat into three, and play the first and the last part.
+Mute the strings and strum them with the [Steady click, 8 bars]: down on the beat, up on the short note just before the next beat.
+Now feel the click as a hi-hat on 2 and 4, with the [Backbeat, 16 bars]. Keep the same long and short strums.
+Hold a jazz chord, such as Dm7, and play the Charleston over the [Backbeat, 16 bars]: a longer chord on beat 1, and a short one on the swung "and" of 2.
+Bars: 1, (2) and
+Do the same with two chords for [Backbeat, 16 bars], one bar each.
+Bars: First chord: 1, (2) and | Second chord: 1, (2) and
+Got it when: it feels relaxed, and the second chord does not come early.
+Easier: tap your foot on all four beats, and say "1, and" aloud.
+Harder: start the same figure on another beat of the bar.`,
 }
 export const wholePieceSteps = `Play the piece once from beginning to end without stopping, as if someone were listening. Leave the mistakes behind you.
 Mark each spot that went wrong. In a session, use the button or press H.
@@ -395,7 +422,7 @@ export const drillDone = (d: Drill) => d.streak >= drillGoal(d)
 export const drillNote = (d: Drill) => `Hard-spot drill: ${d.first ? `first correct on try ${d.first}, ended with ${d.streak} in a row` : 'not correct yet'} (${d.tries} ${d.tries === 1 ? 'try' : 'tries'}).`
 
 /** A hard part of a piece or an exercise, as an exercise of its own. An existing one with the same name is reused. */
-export function hardPart(data: { exercises: Exercise[]; pieces: Piece[]; categories: Category[] }, parent: Exercise, part: string) {
+export function hardPart(data: { exercises: Exercise[]; pieces: Piece[]; categories: Category[] }, parent: Pick<Exercise, 'id' | 'name' | 'pieceId' | 'category' | 'subcategory' | 'bpm'>, part: string) {
   const name = `${(data.pieces.find(p => p.id === parent.pieceId)?.name ?? parent.name).slice(0, 90)}: ${part.trim().slice(0, 100)}`
   const same = (x: string) => [name, part.trim()].some(n => n.toLowerCase() === x.trim().toLowerCase())
   const existing = data.exercises.find(e => !e.archived && !isWhole(e) && e.id !== parent.id && e.pieceId === parent.pieceId && (parent.pieceId ? same(e.name) : e.name.toLowerCase() === name.toLowerCase()))
@@ -407,6 +434,9 @@ const larsen = (label: string, url: string): Link => ({ label: 'Jens Larsen: ' +
 /** Everything the app can offer, in the order it is shown. The texts are our own. The links are what they are based on, and where to learn more. */
 export const readyMade = [
   ...starterExercises,
+  starter('Sixteenth-note rhythm', 'rhythm', 'Sixteenth-note rhythms', 'Strum four even parts in each beat, and leave some out.', 5, 60),
+  starter('Triplet rhythm', 'rhythm', 'Triplet rhythms', 'Strum three even parts in each beat.', 5, 60),
+  starter('Swing and the Charleston', 'rhythm', 'Swing rhythms', 'Feel swing eighths, and play the most common comping rhythm.', 5, 100),
   starter('Major scale in thirds', 'scales', 'Exercises in thirds', 'Hear and play the scale in thirds, the building blocks of its chords.', 5, 60, 'spaced', [
     larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')]),
   starter('Major scale in arpeggios', 'scales', 'Arpeggios', 'Play the seventh chord that belongs to each note of the scale.', 5, 80, 'spaced', [
@@ -420,3 +450,16 @@ export function quietDay(exercises: Exercise[], today: string, rest: (d: string)
   for (let i = 0; i < 60 && taken.has(day); i++) day = nextPracticeDay(plusDays(day, 1), rest)
   return day
 }
+
+/** An exercise for changing between chosen voicings, in time. */
+export const chordChanges = (chords: { ref: string; label: string }[]) => ({
+  name: `Chord changes: ${chords.map(c => c.label).join(', ')}`.slice(0, 200), category: 'rhythm', subcategory: 'Chord transitions', objective: 'Change on the beat without a gap.', minutes: DEFAULT_MINUTES, bpm: 60, mode: 'spaced' as const, chords: chords.map(c => c.ref),
+  steps: `Learn each shape first. Put all the fingers down together, strum once, and check that every string sounds.
+Change with the [Steady click, 16 bars], one chord in each bar. Strum on beat 1, and use the rest of the bar to move.
+Bars: ${chords.map(c => c.label).join(' | ')}
+Now strum on every beat for [Steady click, 16 bars], and still change on time.
+Keep going over the [Backbeat, 16 bars].
+Got it when: every new chord lands on beat 1, and your strumming hand never stops.
+Easier: slow down, or practice only the change that holds you up.
+Harder: change twice in each bar, or use the chords in another order.`,
+})

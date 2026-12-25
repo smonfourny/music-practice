@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Moon, Play, Plus, X } from 'lucide-react'
 import { agenda, DEFAULT_MINUTES, inRotation, interleave, isWhole, phase, plusDays, ratings, isRestDay, nextPracticeDay, similarNew, starterExercises, type Exercise, type Rating } from '../shared/domain'
-import { ExerciseDialog, LogDialog, PieceDialog } from './forms'
+import { AddDialog, type AddView } from './add'
+import { LogDialog } from './forms'
 import { drillOfTheDay, drills } from './metronome'
 import { loadSession } from './session'
 import { go, logInput, newId, useStore, useToday } from './store'
@@ -12,7 +13,7 @@ export function Today() {
   const plan = data.days.find(d => d.date === today)
   const active = inRotation(data.exercises, data.pieces)
   const { items, done, rest } = agenda(active, data.logs, today, data.settings, plan)
-  const [logging, setLogging] = useState<Exercise | null>(null), [creating, setCreating] = useState<'exercise' | 'piece' | null>(null), [adding, setAdding] = useState(false), [busy, setBusy] = useState<string | null>(null)
+  const [logging, setLogging] = useState<Exercise | null>(null), [creating, setCreating] = useState<AddView | null>(null), [adding, setAdding] = useState(false), [busy, setBusy] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
   const left = items.filter(e => !done.has(e.id))
   const minutes = left.reduce((n, e) => n + (e.minutes ?? DEFAULT_MINUTES), 0)
@@ -40,15 +41,13 @@ export function Today() {
   }
 
   const add = (id: string) => void planDay(today, { added: [...(plan?.added ?? []), id], skipped: (plan?.skipped ?? []).filter(x => x !== id) })
-  const create = (kind: 'exercise' | 'piece') => { setAdding(false); setCreating(kind) }
-  const dialogs = <>{creating === 'exercise' && <ExerciseDialog onClose={() => setCreating(null)} />}{creating === 'piece' && <PieceDialog onClose={() => setCreating(null)} />}</>
+  const dialogs = creating && <AddDialog start={creating} onClose={() => setCreating(null)} />
 
   if (!data.exercises.some(e => !e.archived)) return <>
     <PageHead title="Today" eyebrow={showDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} sub="Add what you are working on, and Practice Room plans when to come back to it." />
     <Panel><div className="welcome">
       <h2>Your library is empty</h2><p>Add your own exercise, or start with six common ones that you can edit or archive later.</p>
-      <div className="actions"><button className="primary" onClick={() => setCreating('exercise')}><Plus size={17} /> Add exercise</button>
-        <button className="secondary" onClick={() => setCreating('piece')}><Plus size={17} /> Add piece</button>
+      <div className="actions"><button className="primary" onClick={() => setCreating('menu')}><Plus size={17} /> Choose something to practice</button>
         <button className="secondary" disabled={busy === 'starter'} onClick={async () => {
           setBusy('starter')
           for (const e of starterExercises) if (data.categories.some(c => c.id === e.category)) await saveExercise(newId(), { ...e, startDue: today })
@@ -111,7 +110,7 @@ export function Today() {
       {!addable.length && <p>Everything in your library is already in today's plan. Create something new, and it joins today.</p>}
       {([['Pieces', addable.filter(isWhole)], ['Exercises and passages', addable.filter(e => !isWhole(e))]] as const).map(([title, list]) => list.length > 0 && <div className="pick-list" key={title}><h3>{title}</h3>
         {list.map(e => <button key={e.id} className="secondary spread" onClick={() => add(e.id)}><span>{e.name}</span><Plus size={16} /></button>)}</div>)}
-      <div className="actions pick-foot"><button className="secondary" onClick={() => create('exercise')}><Plus size={16} /> New exercise</button><button className="secondary" onClick={() => create('piece')}><Plus size={16} /> New piece</button></div>
+      <div className="actions pick-foot"><button className="primary" onClick={() => { setAdding(false); setCreating('menu') }}><Plus size={16} /> Something new</button></div>
     </Dialog>}
     {logging && <LogDialog exercise={logging} log={data.logs.find(l => l.date === today && l.exerciseId === logging.id)} onClose={() => setLogging(null)} />}
   </>

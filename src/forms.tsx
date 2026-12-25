@@ -91,7 +91,7 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
     if (saved) { say(exercise ? 'Changes saved' : 'Added to your library'); onClose() }
   })
   const current = exercise?.subcategory
-  return <Dialog title={exercise ? 'Edit exercise' : pieceId ? 'Add passage' : 'Add exercise'} onClose={onClose}><form onSubmit={form.onSubmit}>
+  return <Dialog title={exercise ? 'Edit exercise' : pieceId ? 'Custom passage' : 'Custom exercise'} onClose={onClose}><form onSubmit={form.onSubmit}>
     <label>Name<input name="name" required maxLength={200} defaultValue={exercise?.name} readOnly={whole} autoFocus={!whole} /></label>
     <div className="form-row">
       <label>Category<select required value={cat} onChange={e => setCat(e.target.value)}>{usable.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
@@ -100,8 +100,8 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
     </div>
     <label>Current objective (optional)<textarea name="objective" rows={2} maxLength={4000} defaultValue={exercise?.objective} /></label>
     <label>How to practice it (optional)<textarea rows={6} maxLength={4000} value={steps} onChange={e => setSteps(e.target.value)} placeholder={'One step on each line\nGot it when: ...\nHarder: ...'} /></label>
-    <p className="hint">A step that names a metronome pattern, such as [Backbeat, 8 bars], becomes a stage the metronome can run. Add “+5 BPM” inside the brackets to speed up. Below it you can write what to play in each bar: Bars: Am | Dm | E7 | Am</p>
-    <label>Add a metronome pattern<select value="" onChange={e => setSteps(v => `${v}${v && !/\s$/.test(v) ? ' ' : ''}[${e.target.value}]`)}><option value="">Choose a pattern…</option>{drills.map(d => <option key={d.name}>{d.name}</option>)}</select></label>
+    <details><summary>Let the metronome run it</summary><p className="hint">A step that names a metronome pattern, such as [Backbeat, 8 bars], becomes a stage the metronome can run. Add “+5 BPM” inside the brackets to speed up. Below it you can write what to play in each bar: Bars: Am | Dm | E7 | Am</p>
+    <label>Add a metronome pattern<select value="" onChange={e => setSteps(v => `${v}${v && !/\s$/.test(v) ? ' ' : ''}[${e.target.value}]`)}><option value="">Choose a pattern…</option>{drills.map(d => <option key={d.name}>{d.name}</option>)}</select></label></details>
     <label>Practice strategy (optional)<textarea rows={2} maxLength={4000} value={strategy} onChange={e => setStrategy(e.target.value)} /></label>
     <div className="chips tight">{strategies.map(s => <button type="button" className="tag button" key={s} onClick={() => setStrategy(v => (v ? v + ', ' + s.toLowerCase() : s))}>{s}</button>)}</div>
     <div className="form-row">
@@ -129,7 +129,7 @@ export function PieceDialog({ piece, onClose }: { piece?: Piece; onClose: () => 
     const plan = { name, mode: text(f, 'mode') as Mode, minutes: number(f, 'minutes'), pieceId: id }
     if (whole ? await saveExercise(whole.id, { ...exerciseInput(whole), ...plan }) : !home || await saveExercise(wholeId(id), { ...plan, category: home.id, subcategory: 'Whole piece', steps: wholePieceSteps, startDue: today })) onClose()
   })
-  return <Dialog title={piece ? 'Edit piece' : 'Add piece'} onClose={onClose}><form onSubmit={form.onSubmit}>
+  return <Dialog title={piece ? 'Edit piece' : 'Custom piece'} onClose={onClose}><form onSubmit={form.onSubmit}>
     <label>Title<input name="name" required maxLength={200} defaultValue={piece?.name} autoFocus /></label>
     <label>Artist or composer<input name="artist" maxLength={200} defaultValue={piece?.artist} /></label>
     <label>Notes<textarea name="notes" rows={3} maxLength={4000} defaultValue={piece?.notes} /></label>

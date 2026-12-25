@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Heart, Play, Plus } from 'lucide-react'
 import { allVoicings, chordLabel, describe, identify, isKind, midi, nextChord, NOTES, parseRef, playabilityProblems, qualities, searchChords, shapeKinds, typeGroup, typeGroups, type Library, type ShapeKind, type Voicing } from '../shared/chords'
 import { isChordWork, type CustomChord, type Exercise } from '../shared/domain'
@@ -70,17 +70,23 @@ function StatusButtons({ chord: { ref, label } }: { chord: Named }) {
     {status && <button className="subtle flush" aria-label={`Take ${label} off the list`} onClick={() => void setChordStatus(ref, null)}>Take off</button>}</div>
 }
 
-function AddChordsDialog({ onClose }: { onClose: () => void }) {
+/** Finds chords by name. Each result has a button that belongs to where it is used. */
+function ChordSearch({ children }: { children: (c: Named) => ReactNode }) {
   const { data } = useStore(), { library, failed } = useLibrary(), [query, setQuery] = useState('')
   const list = useMemo(() => (library ? searchChords(library, query) : []), [library, query])
   const own = data.customChords.filter(c => query && c.name.toLowerCase().startsWith(query.trim().toLowerCase())).flatMap(c => resolve(customRef(c.id), library, data.customChords) ?? [])
-  return <Dialog title="Choose chords to learn" onClose={onClose}>
-    <label>Chord name<input type="search" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="e.g. Bm7, F#, Cadd9" autoCapitalize="off" autoCorrect="off" spellCheck={false} /></label>
+  return <><label>Chord name<input type="search" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="e.g. Bm7, F#, Cadd9" autoCapitalize="off" autoCorrect="off" spellCheck={false} /></label>
     {failed && <p className="notice">The chord library did not load. Check your connection and try again.</p>}
     {library && !list.length && !own.length && <p className="empty">No chord starts with that name.</p>}
-    <div className="chord-grid">{[...own, ...list].map(c => <article className="chord-card" key={c.ref}><header><strong>{c.label}</strong>{data.chordStatus[c.ref] && <span className="tag">{data.chordStatus[c.ref] === 'learning' ? 'Learning' : 'Learned'}</span>}</header><ChordDiagram {...c} /><StatusButtons chord={c} /></article>)}</div>
-    <button className="primary full" onClick={onClose}>Done</button></Dialog>
+    <div className="chord-grid">{[...own, ...list].map(c => <article className="chord-card" key={c.ref}><header><strong>{c.label}</strong>{data.chordStatus[c.ref] && <span className="tag">{data.chordStatus[c.ref] === 'learning' ? 'Learning' : 'Learned'}</span>}</header><ChordDiagram {...c} />{children(c)}</article>)}</div></>
 }
+export const ChordPicker = ({ chosen, onToggle }: { chosen: string[]; onToggle: (ref: string) => void }) => <ChordSearch>{c => { const on = chosen.includes(c.ref); return <button type="button" className={on ? 'primary small' : 'secondary small'} aria-pressed={on} aria-label={`Use ${c.label}`} onClick={() => onToggle(c.ref)}>{on ? 'Chosen' : 'Choose'}</button> }}</ChordSearch>
+/** Voicings by their stored names, in order. */
+export function useChords(refs: string[]) {
+  const { data } = useStore(), { library } = useLibrary()
+  return refs.flatMap(r => resolve(r, library, data.customChords) ?? [])
+}
+const AddChordsDialog = ({ onClose }: { onClose: () => void }) => <Dialog title="Choose chords to learn" onClose={onClose}><ChordSearch>{c => <StatusButtons chord={c} />}</ChordSearch><button className="primary full" onClick={onClose}>Done</button></Dialog>
 
 /** Prompts changes between the chords in the set. While the metronome runs, they follow its bars. */
 function ChordChanges({ chords }: { chords: Named[] }) {
@@ -100,15 +106,15 @@ function ChordChanges({ chords }: { chords: Named[] }) {
 }
 
 function useLearning() {
-  const { data } = useStore(), { library } = useLibrary()
-  return Object.keys(data.chordStatus).filter(r => data.chordStatus[r] === 'learning').flatMap(r => resolve(r, library, data.customChords) ?? [])
+  const { data } = useStore()
+  return useChords(Object.keys(data.chordStatus).filter(r => data.chordStatus[r] === 'learning'))
 }
 
 /** The learning set inside a session: open for chord work, folded away for anything else. */
 export function LearningChords({ exercise }: { exercise: Exercise }) {
   const chords = useLearning(), work = isChordWork(exercise), [adding, setAdding] = useState(false), [changing, setChanging] = useState(false)
   if (!chords.length && !work) return null
-  return <details className="learning" open={work}><summary>Chords you are learning ({chords.length})</summary>
+  return <details className="learning" open={work && !exercise.chords.length}><summary>Chords you are learning ({chords.length})</summary>
     {changing && chords.length > 1 ? <ChordChanges chords={chords} />
       : chords.length ? <div className="chord-strip">{chords.map(c => <figure key={c.ref}><button className="chord-play" aria-label={`Play ${c.label}`} onClick={() => void strum(c.frets)}><ChordDiagram {...c} /></button><figcaption>{c.label}</figcaption><StatusButtons chord={c} /></figure>)}</div>
       : <p className="hint">Choose a few chords, and they will show here whenever you practice chords.</p>}
