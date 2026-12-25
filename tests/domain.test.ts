@@ -1,5 +1,6 @@
+import { exerciseSchema } from '../shared/schema'
 import { describe, expect, it } from 'vitest'
-import { advance, agenda, buildSession, defaultSettings, drillDone, drillGoal, drillMark, drillNote, due, hardPart, inRotation, interleave, newDrill, nextPracticeDay, plusDays, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, wholeId, type Exercise, type Log, type Schedule } from '../shared/domain'
+import { advance, agenda, buildSession, defaultSettings, drillDone, drillGoal, drillMark, drillNote, due, hardPart, inRotation, interleave, newDrill, nextPracticeDay, plusDays, quietDay, readyMade, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, wholeId, type Exercise, type Log, type Schedule } from '../shared/domain'
 
 const ex = (id: string, category: string, over: Partial<Exercise> = {}): Exercise => ({
   id, name: id, category, subcategory: category + '-sub', objective: '', strategy: '', steps: '', minutes: 5, mode: 'spaced', chords: [], links: [], archived: false,
@@ -139,6 +140,16 @@ describe('guided session', () => {
     expect(serialMark([4, 2], 0, true)).toEqual([5, 2])
     expect(serialMark([4, 2], 0, false)).toEqual([0, 2])
     expect([serialNext([5, 2, 5], 1), serialNext([1, 2, 0], 2), serialNext([5, 5], 0)]).toEqual([1, 0, -1])
+  })
+  it('starts new material on days of its own, after today', () => {
+    const fresh = (due: string) => ex(due, 'x', { schedule: { step: 0, due } }), rest = (d: string) => d === '2026-01-03'
+    expect(quietDay([], '2026-01-01', () => false)).toBe('2026-01-02')
+    expect(quietDay([fresh('2026-01-02')], '2026-01-01', rest)).toBe('2026-01-04')
+    expect(quietDay([{ ...fresh('2026-01-02'), archived: true }], '2026-01-01', rest)).toBe('2026-01-02')
+  })
+  it('supplies exercises that can be saved as they are', () => {
+    for (const e of readyMade) expect(exerciseSchema.safeParse(e).success, e.name).toBe(true)
+    expect(new Set(readyMade.map(e => e.name)).size).toBe(readyMade.length)
   })
   it('drills a hard spot: half as many again as it took, at least five, and a mistake restarts the row', () => {
     const play = (marks: string) => [...marks].reduce((d, m) => drillMark(d, m === '+'), newDrill)

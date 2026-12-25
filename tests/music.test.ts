@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { allVoicings, chordLabel, describe as describeChord, harmonyProblems, identify, isKind, midi, nextChord, NOTES, OPEN_STRINGS, playabilityProblems, qualities, ROOTLESS, searchChords, withoutRoot } from '../shared/chords'
-import { starterExercises, wholePieceSteps } from '../shared/domain'
+import { readyMade, wholePieceSteps } from '../shared/domain'
 import { barsAreOpen, parseSteps, randomNotes, stagesOf } from '../src/steps'
 import { applyDrill, bpmAt, clickAt, defaultConfig, drillOf, drills, tapError, tapStats, tapTempo, type MetronomeConfig } from '../src/metronome'
 
@@ -120,7 +120,7 @@ describe('metronome patterns', () => {
 })
 
 describe('exercise steps', () => {
-  const steps = (name: string) => starterExercises.find(e => e.name === name)!.steps
+  const steps = (name: string) => readyMade.find(e => e.name === name)!.steps
   const run = (name: string, bpm = 70) => stagesOf(steps(name), { bpm, bars: 16 })
   it('turns the lines that name a pattern into stages', () => {
     expect(run('Internal pulse').map(s => [s.drill.name, s.bars, s.bpm])).toEqual([['Steady click', 16, 70], ['Backbeat', 16, 70], ['Downbeat only', 16, 70], ['Every other downbeat', 16, 70]])
@@ -131,7 +131,7 @@ describe('exercise steps', () => {
     expect(stagesOf(wholePieceSteps, { bpm: 80 })).toEqual([])
   })
   it('leaves no pattern misspelled in a supplied text, and keeps unknown brackets as text', () => {
-    for (const e of starterExercises) expect(parseSteps(e.steps).flatMap(l => l.parts).filter(p => !p.tag && /[[\]]/.test(p.text)), e.name).toEqual([])
+    for (const e of readyMade) expect(parseSteps(e.steps).flatMap(l => l.parts).filter(p => !p.tag && /[[\]]/.test(p.text)), e.name).toEqual([])
     expect(parseSteps('Play [softly] with [Backbeat, 3 cats]')).toEqual([{ label: undefined, parts: [{ text: 'Play ' }, { text: '[softly]' }, { text: ' with ' }, { text: '[Backbeat, 3 cats]' }] }])
   })
   it('tells the truth about the notes', () => {
@@ -144,6 +144,23 @@ describe('exercise steps', () => {
     for (const p of bars) expect(played(p.split(':')[1]).map(n => n % 12), p).toEqual(tones[p.split(':')[0]])
     expect(bars.map(p => p[0]).join('')).toBe('AAAADDAAEDAA')
     expect([8, 3, 10, 5, 1, 8].map((f, i) => (OPEN_STRINGS[i] + f) % 12)).toEqual([0, 0, 0, 0, 0, 0])
+  })
+  it('gets the thirds and arpeggios right', () => {
+    const pitch: Record<string, number> = { C: 0, 'C♯': 1, D: 2, 'D♯': 3, E: 4, F: 5, 'F♯': 6, G: 7, 'G♯': 8, A: 9, 'B♭': 10, B: 11 }
+    const names = (p: string) => (p.match(/[A-G][♯♭]?/g) ?? []).map(n => pitch[n]), major = [9, 11, 1, 2, 4, 6, 8]
+    for (const [i, stage] of run('Major scale in thirds').entries()) {
+      expect([stage.bars, stage.prompts.length]).toEqual([16, 8])
+      const pairs = stage.prompts.flatMap(p => p.split(', ').filter(x => !x.startsWith('then')).map(names)), step = (n: number) => major.indexOf(n)
+      expect(pairs).toHaveLength(26)
+      pairs.forEach(([a, b], k) => { const up = (step(b) - step(a) + 7) % 7 === 2; expect(up || (step(a) - step(b) + 7) % 7 === 2).toBe(true); if (i < 2) expect(up).toBe((k < 13) === (i === 0)) })
+      if (i === 2) pairs.slice(0, 13).forEach(([a, b], k) => expect((step(b) - step(a) + 7) % 7 === 2).toBe(k % 2 === 0))
+    }
+    const arpeggios = run('Major scale in arpeggios')
+    for (const [i, stage] of arpeggios.entries()) stage.prompts.forEach((p, k) => {
+      const [chord, notes] = p.split(': '), root = /^[A-G]♯?/.exec(chord)![0], type = chord.slice(root.length).replace('♭', 'b') || 'major', heard = names(notes)
+      if (i === 1 || (i === 2 && k % 2)) heard.reverse()
+      expect(heard.map(n => (n - pitch[root] + 12) % 12), p).toEqual(qualities.find(q => q.suffix === type)!.tones)
+    })
   })
   it('asks for every note once on every string', () => {
     const notes = randomNotes()

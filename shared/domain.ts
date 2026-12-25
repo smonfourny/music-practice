@@ -272,7 +272,7 @@ export const defaultCategories: Category[] = [
   category('reading', 'Reading', '#507b9b', ['Sight-reading', 'Notes on the fretboard'], 1),
   category('rhythm', 'Chords and Rhythm', '#a98b43', ['New chords', 'Eighth-note rhythms', 'Sixteenth-note rhythms', 'Chord transitions', 'Internal pulse'], 2),
   category('scales', 'Scales', '#598775', ['Major scales', 'Blues scales', 'Exercises in thirds', 'Arpeggios', 'Pentatonic scales'], 3),
-  category('improv', 'Improvisation', '#9275a4', ['Blues: following the chords (CAGED)', 'Blues: one scale along the whole neck', 'Targeting guide tones', 'Phrasing'], 4),
+  category('improv', 'Improvisation', '#9275a4', ['Blues: following the chords (CAGED)', 'Blues: one scale along the whole neck', 'Targeting guide tones', 'Approach notes and enclosures', 'Phrasing'], 4),
   category('repertoire', 'Repertoire', '#ca826e', ['Learning a jazz standard', 'Songs', 'Riffs', 'Solos', 'Passages'], 5),
 ]
 
@@ -336,6 +336,28 @@ Improvise over the [Backbeat, 24 bars, 80 BPM], as if it were your drummer, and 
 Got it when: you can hear the chords change in your solo, even without a backing track.
 Easier: use only the note on the G string.
 Harder: arrive half a beat early, find the same notes on other strings, or change key.`,
+  'Major scale in thirds': `This uses the A major scale from fret 4 to 7. Low E 5 7, A 4 5 7, D 4 6 7, G 4 6 7, B 5 7, high E 4 5.
+A third skips one scale note: A to C♯, B to D, C♯ to E. Say the note names as you play. Knowing them matters more than speed.
+Play every third upward with the [Steady click, 16 bars]: two notes on each click, up through the scale and back down.
+Bars: A C♯, B D, C♯ E, D F♯ | E G♯, F♯ A, G♯ B, A C♯ | B D, C♯ E, D F♯, E G♯ | F♯ A, then rest | A F♯, G♯ E, F♯ D, E C♯ | D B, C♯ A, B G♯, A F♯ | G♯ E, F♯ D, E C♯, D B | C♯ A, then rest
+Turn each third around with the [Steady click, 16 bars], so that the higher note comes first on the way up.
+Bars: C♯ A, D B, E C♯, F♯ D | G♯ E, A F♯, B G♯, C♯ A | D B, E C♯, F♯ D, G♯ E | A F♯, then rest | F♯ A, E G♯, D F♯, C♯ E | B D, A C♯, G♯ B, F♯ A | E G♯, D F♯, C♯ E, B D | A C♯, then A
+Alternate, one third up and the next one down, with the [Steady click, 16 bars].
+Bars: A C♯, D B, C♯ E, F♯ D | E G♯, A F♯, G♯ B, C♯ A | B D, E C♯, D F♯, G♯ E | F♯ A, then rest | A F♯, E G♯, F♯ D, C♯ E | D B, A C♯, B G♯, F♯ A | G♯ E, D F♯, E C♯, B D | C♯ A, then rest
+Got it when: you can play all three versions without a stop, and you know which note comes next before you play it.
+Easier: play one note on each click, stay on the first stage, or use only the lowest three strings.
+Harder: play other scales or another position the same way, or make the thirds triplets.`,
+  'Major scale in arpeggios': `Build a chord on every note of the scale by taking every other note, four in all. In A major that gives Amaj7, Bm7, C♯m7, Dmaj7, E7, F♯m7 and G♯m7♭5.
+Stay in the A major position from fret 4 to 7. Low E 5 7, A 4 5 7, D 4 6 7, G 4 6 7, B 5 7, high E 4 5. Find each chord there slowly before you start the click.
+Play each arpeggio upward with the [Steady click, 16 bars]: one note on each click, one chord in each bar.
+Bars: Amaj7: A C♯ E G♯ | Bm7: B D F♯ A | C♯m7: C♯ E G♯ B | Dmaj7: D F♯ A C♯ | E7: E G♯ B D | F♯m7: F♯ A C♯ E | G♯m7♭5: G♯ B D F♯ | Amaj7: A C♯ E G♯
+Play each one from the top down with the [Steady click, 16 bars].
+Bars: Amaj7: G♯ E C♯ A | Bm7: A F♯ D B | C♯m7: B G♯ E C♯ | Dmaj7: C♯ A F♯ D | E7: D B G♯ E | F♯m7: E C♯ A F♯ | G♯m7♭5: F♯ D B G♯ | Amaj7: G♯ E C♯ A
+Go up one chord and down the next with the [Steady click, 16 bars].
+Bars: Amaj7: A C♯ E G♯ | Bm7: A F♯ D B | C♯m7: C♯ E G♯ B | Dmaj7: C♯ A F♯ D | E7: E G♯ B D | F♯m7: E C♯ A F♯ | G♯m7♭5: G♯ B D F♯ | Amaj7: G♯ E C♯ A
+Got it when: the chords follow each other without a gap, and you can name each one as you play it.
+Easier: play only the first three notes of each chord and rest on the fourth click.
+Harder: play two notes on each click, change the order of the notes, or mix one arpeggio into a line of scale notes.`,
 }
 export const wholePieceSteps = `Play the piece once from beginning to end without stopping, as if someone were listening. Leave the mistakes behind you.
 Mark each spot that went wrong. In a session, use the button or press H.
@@ -344,8 +366,9 @@ Play the spot again with the bar before it and the bar after it, so that it join
 Finish with one more run through the piece.
 Got it when: the first run of the day goes well, not just the last one.`
 
-const starter = (name: string, categoryId: string, subcategory: string, objective: string, minutes: number, bpm?: number, mode: Mode = 'spaced') =>
-  ({ name, category: categoryId, subcategory, objective, steps: howTo[name], minutes, bpm, mode })
+const starter = (name: string, categoryId: string, subcategory: string, objective: string, minutes: number, bpm?: number, mode: Mode = 'spaced', links: Link[] = []) =>
+  ({ name, category: categoryId, subcategory, objective, steps: howTo[name], minutes, bpm, mode, links })
+/** The six that a new account can start with. */
 export const starterExercises = [
   starter('Chromatic warm-up', 'warmup', 'Chromatic exercises', 'Keep both hands relaxed; focus on even articulation.', 3, 60, 'routine'),
   starter('A major scale', 'scales', 'Major scales', 'Ascending and descending, with consistent alternate picking.', 4, 80),
@@ -377,4 +400,21 @@ export function hardPart(data: { exercises: Exercise[]; pieces: Piece[]; categor
   const existing = data.exercises.find(e => !e.archived && !isWhole(e) && e.id !== parent.id && e.pieceId === parent.pieceId && (parent.pieceId ? same(e.name) : e.name.toLowerCase() === name.toLowerCase()))
   const subcategory = isWhole(parent) ? data.categories.find(c => c.id === parent.category)?.subcategories.find(x => /passage|spot|section/i.test(x)) ?? '' : parent.subcategory
   return { existing, input: { name, category: parent.category, subcategory, pieceId: parent.pieceId, minutes: DEFAULT_MINUTES, bpm: parent.bpm, mode: 'spaced' as const } }
+}
+
+const larsen = (label: string, url: string): Link => ({ label: 'Jens Larsen: ' + label, url })
+/** Everything the app can offer, in the order it is shown. The texts are our own. The links are what they are based on, and where to learn more. */
+export const readyMade = [
+  ...starterExercises,
+  starter('Major scale in thirds', 'scales', 'Exercises in thirds', 'Hear and play the scale in thirds, the building blocks of its chords.', 5, 60, 'spaced', [
+    larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')]),
+  starter('Major scale in arpeggios', 'scales', 'Arpeggios', 'Play the seventh chord that belongs to each note of the scale.', 5, 80, 'spaced', [
+    larsen('Diatonic arpeggios', 'https://jenslarsen.nl/diatonic-arpeggios-use-practice/'), larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')]),
+]
+/** The first practice day after today on which nothing else is started, so that new material arrives one at a time. */
+export function quietDay(exercises: Exercise[], today: string, rest: (d: string) => boolean): string {
+  const taken = new Set(exercises.filter(e => !e.archived && e.mode === 'spaced' && e.schedule.step === 0 && !e.schedule.lastPractice).map(e => e.schedule.due))
+  let day = nextPracticeDay(plusDays(today, 1), rest)
+  for (let i = 0; i < 60 && taken.has(day); i++) day = nextPracticeDay(plusDays(day, 1), rest)
+  return day
 }

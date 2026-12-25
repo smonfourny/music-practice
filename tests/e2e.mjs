@@ -343,6 +343,21 @@ try {
     await page.keyboard.press('PageDown'); await page.keyboard.press('PageDown'); await page.getByText('Stage 4 of 4').waitFor(); await page.keyboard.press('PageDown')
     await page.getByRole('button', { name: /Start timed session/ }).waitFor()
   })
+  await step('ready-made exercises can start today or later, and bring their subcategory', async () => {
+    await page.evaluate(async () => {
+      const c = (await (await fetch('/api/data')).json()).categories.find(x => x.id === 'scales')
+      await fetch('/api/categories/scales', { method: 'PUT', body: JSON.stringify({ ...c, subcategories: c.subcategories.filter(x => x !== 'Arpeggios') }) })
+    })
+    await go(page, 'today'); await page.reload(); await page.locator('.agenda li').first().waitFor(); const planned = await page.locator('.agenda li').count()
+    await go(page, 'exercises'); await page.getByRole('button', { name: 'Ready-made exercises' }).click(); const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Start Major scale in thirds today' }).click(); await dialog.getByRole('link', { name: 'Open Major scale in thirds' }).waitFor()
+    await dialog.getByRole('button', { name: 'Start Major scale in arpeggios later' }).click(); await shot(page, 'ready-made')
+    await dialog.getByRole('link', { name: 'Open Major scale in arpeggios' }).click(); await page.getByRole('link', { name: /Jens Larsen: Diatonic/ }).waitFor()
+    await page.getByRole('button', { name: 'Run it' }).click(); await page.getByText('Amaj7: A C♯ E G♯').first().waitFor(); await shot(page, 'arpeggios')
+    await page.getByRole('button', { name: 'Stop the run' }).click()
+    assert(await page.evaluate(async () => (await (await fetch('/api/data')).json()).categories.find(x => x.id === 'scales').subcategories.includes('Arpeggios')))
+    await go(page, 'today'); assert.equal(await page.locator('.agenda li').count(), planned + 1)
+  })
   await step('losing the connection keeps the form open and says so', async () => {
     await go(page, 'today'); await page.context().setOffline(true)
     await page.getByRole('button', { name: 'Log practice' }).click()
