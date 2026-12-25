@@ -169,6 +169,9 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .next-up strong { color: #262d29; }
 .next-up.soon { background: #fbf3dd; color: #5d4b1c; }
 .break-screen { background: var(--tint); }
+.next-button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 112px; border-radius: 16px; font: 800 30px var(--display); }
+.huge { font-size: clamp(34px, 7vw, 54px); }
+.start-top { margin-bottom: 18px; }
 .session-tools { border-top: 1px solid #edf0e9; padding: 18px 20px; display: grid; gap: 14px; justify-items: stretch; }
 .session-tools fieldset { margin: 0; }
 .drill { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; }

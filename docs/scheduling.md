@@ -26,7 +26,7 @@ Gebrian has not tested or endorsed these.
 - Each day counts once. The next date is counted from the day you practised, not from the day that was planned.
 - After the last cluster, sessions are 22 and then 30 days apart.
 - Editing, deleting or back-dating an entry replays the history, so the schedule is always what that history gives.
-- The 20-second pause between blocks.
+- The 20-second pause between blocks when a session runs by itself. By default the clock waits until the player presses Next, and the change of sheets is the pause.
 - The focus category (rhythm, by default) comes early each day and gets at least two blocks. One pulse drill a day is suggested as well.
 - Every piece has an item for playing it whole, on the same steps as an exercise. Logging only a section of a piece does not move it unless you ask.
 - Sessions that fall on a rest day move to the next practice day. Nothing is ever shown as missed.
