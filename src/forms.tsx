@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { isWhole, modes, strategies, wholeId, wholePieceSteps, type Exercise, type Link, type Log, type Mode, type Piece, type Rating } from '../shared/domain'
 import { drills } from './metronome'
+import { ScalePicker } from './scales'
 import { exerciseInput, newId, useStore, useToday } from './store'
 import { ConfirmButton, Dialog, number, RatingPicker, text, useSubmit } from './ui'
 
@@ -79,12 +80,12 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
   const [id] = useState(() => exercise?.id ?? newId())
   const usable = data.categories.filter(c => !c.archived || c.id === exercise?.category)
   const [cat, setCat] = useState(exercise?.category ?? category ?? (pieceId && usable.some(c => c.id === 'repertoire') ? 'repertoire' : usable[0]?.id ?? ''))
-  const [links, setLinks] = useState(exercise?.links ?? []), [strategy, setStrategy] = useState(exercise?.strategy ?? ''), [steps, setSteps] = useState(exercise?.steps ?? '')
+  const [links, setLinks] = useState(exercise?.links ?? []), [strategy, setStrategy] = useState(exercise?.strategy ?? ''), [steps, setSteps] = useState(exercise?.steps ?? ''), [scale, setScale] = useState(exercise?.scale ?? '')
   const whole = !!exercise && isWhole(exercise)
   const subs = data.categories.find(c => c.id === cat)?.subcategories ?? []
   const form = useSubmit(async f => {
     const saved = await saveExercise(id, {
-      name: text(f, 'name'), category: cat, subcategory: text(f, 'subcategory'), objective: text(f, 'objective'), strategy, steps, links,
+      name: text(f, 'name'), category: cat, subcategory: text(f, 'subcategory'), objective: text(f, 'objective'), strategy, steps, scale, links,
       minutes: number(f, 'minutes'), bpm: number(f, 'bpm'), targetBpm: number(f, 'targetBpm'), mode: text(f, 'mode') as Mode, pieceId: text(f, 'pieceId') || undefined,
       chords: exercise?.chords ?? [], archived: exercise?.archived ?? false, startDue: exercise ? undefined : text(f, 'startDue') || today,
     })
@@ -102,6 +103,7 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
     <label>How to practice it (optional)<textarea rows={6} maxLength={4000} value={steps} onChange={e => setSteps(e.target.value)} placeholder={'One step on each line\nGot it when: ...\nHarder: ...'} /></label>
     <details><summary>Let the metronome run it</summary><p className="hint">A step that names a metronome pattern, such as [Backbeat, 8 bars], becomes a stage the metronome can run. Add “+5 BPM” inside the brackets to speed up. Below it you can write what to play in each bar: Bars: Am | Dm | E7 | Am</p>
     <label>Add a metronome pattern<select value="" onChange={e => setSteps(v => `${v}${v && !/\s$/.test(v) ? ' ' : ''}[${e.target.value}]`)}><option value="">Choose a pattern…</option>{drills.map(d => <option key={d.name}>{d.name}</option>)}</select></label></details>
+    {(cat === 'scales' || scale) && <><ScalePicker value={scale} onChange={setScale} none /><p className="hint">With a scale, the exercise shows its five CAGED shapes on the fretboard.</p></>}
     <label>Practice strategy (optional)<textarea rows={2} maxLength={4000} value={strategy} onChange={e => setStrategy(e.target.value)} /></label>
     <div className="chips tight">{strategies.map(s => <button type="button" className="tag button" key={s} onClick={() => setStrategy(v => (v ? v + ', ' + s.toLowerCase() : s))}>{s}</button>)}</div>
     <div className="form-row">

@@ -13,6 +13,7 @@
 - Lessons: write down when they are, once or weekly; move or cancel one, or change all later ones; questions beforehand and what was covered afterwards. They show on Today and the calendar, and do not change the practice plan.
 - Metronome: browser-side audio, accent, subdivision, tap tempo, sparse/random clicks, count-in and timing; no server requests per click.
 - Chords: licensed static data (tombatossals/chords-db, MIT, verified), render own diagrams, voicings/favorites/custom voicings/links to exercises. Every voicing is checked for right notes and playability.
+- Scales: every key in five CAGED shapes with fingers, note names or degrees, on a page of their own and in the exercises that have a `scale`. The shape changes by button, key, pedal, or every few bars of the metronome. The frets in `shared/scales.ts` are written by hand and tested against published charts (fretshuffle.com); the fingers are worked out by the app.
 - Online-only account synchronization.
 
 ## Learning design

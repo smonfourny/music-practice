@@ -13,7 +13,7 @@ export type AddView = 'menu' | 'chords' | 'piece' | 'part' | 'ready' | 'other' |
 type Entry = ExerciseInput & { name: string; category: string }
 
 /** Saves a new exercise. Its category gets the subcategory too, if it was made before that existed. */
-function useAdd() {
+export function useAdd() {
   const { data, save, saveExercise, say } = useStore(), today = useToday()
   const home = (id: string) => data.categories.find(c => c.id === id) ?? data.categories.find(c => !c.archived)
   const add = async (e: Entry, day = today, id: string = newId()) => {

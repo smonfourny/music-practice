@@ -1,4 +1,5 @@
 // Pure practice logic shared by the browser and the Worker. No I/O here.
+import { scaleExercise } from './scales'
 import { jazzExercises } from './jazz'
 
 export const ratings = ['struggled', 'needs-work', 'comfortable', 'solid'] as const
@@ -13,6 +14,8 @@ export type Exercise = {
   id: string; name: string; category: string; subcategory: string; objective: string; strategy: string
   /** How to do it, one step on each line. */
   steps: string
+  /** The key and scale whose shapes it shows, see shared/scales.ts. Empty for none. */
+  scale: string
   minutes?: number; bpm?: number; targetBpm?: number; mode: Mode; pieceId?: string
   chords: string[]; links: Link[]; archived: boolean; schedule: Schedule
 }
@@ -272,7 +275,7 @@ export const defaultCategories: Category[] = [
   category('warmup', 'Warm-up', '#b77952', ['Chromatic exercises', 'Hammer-ons and pull-offs', 'Alternate picking', 'Finger independence'], 0),
   category('reading', 'Reading', '#507b9b', ['Sight-reading', 'Notes on the fretboard'], 1),
   category('rhythm', 'Chords and Rhythm', '#a98b43', ['New chords', 'Eighth-note rhythms', 'Sixteenth-note rhythms', 'Chord transitions', 'Internal pulse'], 2),
-  category('scales', 'Scales', '#598775', ['Major scales', 'Blues scales', 'Exercises in thirds', 'Arpeggios', 'Pentatonic scales'], 3),
+  category('scales', 'Scales', '#598775', ['Major scales', 'Minor scales', 'Blues scales', 'Exercises in thirds', 'Arpeggios', 'Pentatonic scales', 'Modes'], 3),
   category('improv', 'Improvisation', '#9275a4', ['Blues: following the chords (CAGED)', 'Blues: one scale along the whole neck', 'Targeting guide tones', 'Approach notes and enclosures', 'Phrasing'], 4),
   category('repertoire', 'Repertoire', '#ca826e', ['Learning a jazz standard', 'Songs', 'Riffs', 'Solos', 'Passages'], 5),
 ]
@@ -394,12 +397,12 @@ Play the spot again with the bar before it and the bar after it, so that it join
 Finish with one more run through the piece.
 Got it when: the first run of the day goes well, not just the last one.`
 
-const starter = (name: string, categoryId: string, subcategory: string, objective: string, minutes: number, bpm?: number, mode: Mode = 'spaced', links: Link[] = []) =>
-  ({ name, category: categoryId, subcategory, objective, steps: howTo[name], minutes, bpm, mode, links })
+const starter = (name: string, categoryId: string, subcategory: string, objective: string, minutes: number, bpm?: number, mode: Mode = 'spaced', links: Link[] = [], scale = '') =>
+  ({ name, category: categoryId, subcategory, objective, steps: howTo[name], minutes, bpm, mode, links, scale })
 /** The six that a new account can start with. */
 export const starterExercises = [
   starter('Chromatic warm-up', 'warmup', 'Chromatic exercises', 'Keep both hands relaxed; focus on even articulation.', 3, 60, 'routine'),
-  starter('A major scale', 'scales', 'Major scales', 'Ascending and descending, with consistent alternate picking.', 4, 80),
+  starter('A major scale', 'scales', 'Major scales', 'Ascending and descending, with consistent alternate picking.', 4, 80, 'spaced', [], 'A|major'),
   starter('Internal pulse', 'rhythm', 'Internal pulse', 'Keep the beat while the metronome gives fewer clicks. Move: tap, sway or walk.', 4, 70, 'routine'),
   starter('Eighth-note rhythm', 'rhythm', 'Eighth-note rhythms', 'Count aloud and feel the downbeat before playing.', 3, 70),
   starter('Notes on the fretboard', 'reading', 'Notes on the fretboard', 'Find notes without counting frets.', 4),
@@ -438,9 +441,10 @@ export const readyMade = [
   starter('Triplet rhythm', 'rhythm', 'Triplet rhythms', 'Strum three even parts in each beat.', 5, 60),
   starter('Swing and the Charleston', 'rhythm', 'Swing rhythms', 'Feel swing eighths, and play the most common comping rhythm.', 5, 100),
   starter('Major scale in thirds', 'scales', 'Exercises in thirds', 'Hear and play the scale in thirds, the building blocks of its chords.', 5, 60, 'spaced', [
-    larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')]),
+    larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')], 'A|major'),
   starter('Major scale in arpeggios', 'scales', 'Arpeggios', 'Play the seventh chord that belongs to each note of the scale.', 5, 80, 'spaced', [
-    larsen('Diatonic arpeggios', 'https://jenslarsen.nl/diatonic-arpeggios-use-practice/'), larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')]),
+    larsen('Diatonic arpeggios', 'https://jenslarsen.nl/diatonic-arpeggios-use-practice/'), larsen('How to practice your scales and why', 'https://jenslarsen.nl/how-to-practice-your-scales-and-why/')], 'A|major'),
+  scaleExercise('A', 'harmonic-minor'),
   ...jazzExercises,
 ]
 /** The first practice day after today on which nothing else is started, so that new material arrives one at a time. */

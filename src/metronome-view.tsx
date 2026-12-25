@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Minus, Play, Plus, Square } from 'lucide-react'
 import { accents, applyDrill, drillOf, drills, MAX_BPM, metronome, MIN_BPM, tapError, tapStats, tapTempo, useMetronome, type Accent, type MetronomeConfig, type Placement } from './metronome'
 import { barsAreOpen, isBars, parseSteps, stageLines, stagesOf, type Line, unbroken } from './steps'
+import { scaleKey, scaleLetter } from './scale-keys'
 import { PageHead, Panel, useAwake, useKeys } from './ui'
 
 const accentName: Record<Accent, string> = { accent: 'accented', normal: 'normal', quiet: 'quiet', mute: 'muted' }
@@ -75,7 +76,7 @@ export function runLetter(key: string) {
 }
 function RunKeys() {
   useAwake()
-  useKeys({ forward: () => runKey(1), back: () => runKey(-1), space: metronome.stop, other: runLetter })
+  useKeys({ forward: () => scaleKey(1) || runKey(1), back: () => scaleKey(-1) || runKey(-1), space: metronome.stop, other: key => runLetter(key) || scaleLetter(key) })
   return <p className="hint center hide-small">Right arrow or pedal: next stage. Left: back a stage. R repeats, S stays, Space stops.</p>
 }
 

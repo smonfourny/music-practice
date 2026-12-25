@@ -3,7 +3,7 @@ import '@fontsource-variable/manrope'
 import './style.css'
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { CalendarDays, Guitar, Grid3x3, House, Library, Menu, Music2, Plus, Settings2, Square, Timer, TrendingUp, X } from 'lucide-react'
+import { AudioLines, CalendarDays, Guitar, Grid3x3, House, Library, Menu, Music2, Plus, Settings2, Square, Timer, TrendingUp, X } from 'lucide-react'
 import { CalendarPage } from './calendar'
 import { ChordsPage } from './chords'
 import { LogDialog } from './forms'
@@ -12,12 +12,13 @@ import { metronome, useMetronome } from './metronome'
 import { MetronomePage } from './metronome-view'
 import { ProgressPage } from './progress'
 import { clearSession, SerialPage, SessionPage } from './session'
+import { ScalesPage } from './scales'
 import { SettingsPage } from './settings'
 import { api, ApiError, loadAll, StoreProvider, useRoute, useStore, type Data } from './store'
 import { SpotPage } from './spot'
 import { Today } from './today'
 
-const nav = [['today', 'Today', House], ['exercises', 'Exercises', Library], ['repertoire', 'Repertoire', Music2], ['calendar', 'Calendar', CalendarDays], ['progress', 'Progress', TrendingUp], ['metronome', 'Metronome', Timer], ['chords', 'Chords', Grid3x3], ['settings', 'Settings', Settings2]] as const
+const nav = [['today', 'Today', House], ['exercises', 'Exercises', Library], ['repertoire', 'Repertoire', Music2], ['calendar', 'Calendar', CalendarDays], ['progress', 'Progress', TrendingUp], ['metronome', 'Metronome', Timer], ['chords', 'Chords', Grid3x3], ['scales', 'Scales', AudioLines], ['settings', 'Settings', Settings2]] as const
 const Brand = () => <div className="brand"><span className="brandmark"><Guitar size={22} /></span><div><strong>Practice Room</strong><small>Guitar practice</small></div></div>
 
 function Page({ route: [page, id] }: { route: string[] }) {
@@ -28,6 +29,7 @@ function Page({ route: [page, id] }: { route: string[] }) {
     case 'progress': return <ProgressPage />
     case 'metronome': return <MetronomePage key={id} start={id ? Number(id) : undefined} />
     case 'chords': return <ChordsPage />
+    case 'scales': return <ScalesPage />
     case 'settings': return <SettingsPage />
     case 'session': return <SessionPage />
     case 'serial': return <SerialPage />

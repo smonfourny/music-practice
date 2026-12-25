@@ -6,6 +6,8 @@ import { ChordStrip, LearningChords } from './chords'
 import { applyDrill, metronome, useMetronome } from './metronome'
 import { MiniMetronome, runExercise, runKey, runLetter, Runner, Steps } from './metronome-view'
 import { go, useStore, useToday } from './store'
+import { scaleKey, scaleLetter } from './scale-keys'
+import { ExerciseScale } from './scales'
 import { DrillView } from './spot'
 import { ConfirmButton, Dot, minutesText, number, PageHead, Panel, plural, RatingPicker, text, useAwake, useKeys, useSubmit } from './ui'
 
@@ -157,12 +159,12 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
     void metronome.cue('soon').catch(() => {})
   })
   useKeys({
-    forward: () => { if (!s.drill) { if (!runKey(1)) forward() } else if (drillDone(s.drill)) endDrill(); else setDrill(drillMark(s.drill, true)) },
-    back: () => { if (s.waiting) return; if (!s.drill) { if (!runKey(-1)) toggle() } else if (!drillDone(s.drill)) setDrill(drillMark(s.drill, false)) },
+    forward: () => { if (!s.drill) { if (!s.waiting && scaleKey(1)) return; if (!runKey(1)) forward() } else if (drillDone(s.drill)) endDrill(); else setDrill(drillMark(s.drill, true)) },
+    back: () => { if (s.waiting) return; if (!s.drill) { if (scaleKey(-1)) return; if (!runKey(-1)) toggle() } else if (!drillDone(s.drill)) setDrill(drillMark(s.drill, false)) },
     space: () => (s.waiting ? begin() : toggle()),
     other: key => {
       if (s.waiting || !work) return false
-      if (runLetter(key)) return true
+      if (runLetter(key) || scaleLetter(key)) return true
       if (key.toLowerCase() === 'h') flag()
       else if (asksFirst && /^[1-4]$/.test(key)) rate(ratings[Number(key) - 1])
       else return false
@@ -205,6 +207,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
           : <><div className="eyebrow">{block.parts > 1 ? `Turn ${block.part} of ${block.parts}` : 'Practice'}</div><h1>{work?.name ?? 'Removed exercise'}</h1>
             <p className="detail center">{dot}{work?.subcategory}</p>{work?.objective && <p>{work.objective}</p>}{work?.strategy && <p><strong>Strategy:</strong> {work.strategy}</p>}</>}
         {work?.steps && block.kind === 'work' && <Runner key={work.id} exercise={work} />}
+        {work && block.kind === 'work' && <ExerciseScale key={'scale' + work.id} exercise={work} />}
         <div className="countdown" role="timer" aria-label={`${Math.ceil(remaining / 60)} minutes left`}>{clock(Math.max(0, remaining))}</div>
         <p className={soon ? 'next-up soon' : 'next-up'} aria-live="polite">{next ? <>{soon ? 'Get ready' : 'Up next'}: <strong>{next.name}</strong>{next.bpm ? ` at ${next.bpm} BPM` : ''}{block.kind === 'break' && next.objective && <><br />{next.objective}</>}</> : 'Last one. Then you rate the session.'}</p>
         <button className="primary next-button" onClick={forward}><SkipForward size={26} /> {run ? 'Next exercise' : 'Next'}</button>

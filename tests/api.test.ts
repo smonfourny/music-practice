@@ -207,6 +207,12 @@ describe('practice data', () => {
     expect((await a('PUT', '/exercises/e1', exercise({ name: 'Renamed' }))).body).toMatchObject({ name: 'Renamed', steps: 'One\nTwo' })
     expect((await a('PUT', '/exercises/e1', exercise({ steps: '' }))).body.steps).toBe('')
   })
+  it('keeps the scale when an older page saves an exercise without it, and refuses one it does not know', async () => {
+    expect((await a('PUT', '/exercises/e1', exercise({ scale: 'D|harmonic-minor' }))).body.scale).toBe('D|harmonic-minor')
+    expect((await a('PUT', '/exercises/e1', exercise())).body.scale).toBe('D|harmonic-minor')
+    expect((await a('PUT', '/exercises/e1', exercise({ scale: '' }))).body.scale).toBe('')
+    expect((await a('PUT', '/exercises/e1', exercise({ scale: 'D|made-up' }))).status).toBe(400)
+  })
   it('gives the supplied exercises that people already have their steps, and leaves the rest alone', async () => {
     const u = await signIn(), sql = readFileSync('migrations/0005_exercise_steps.sql', 'utf8').replace(/--.*$/gm, '').split(';').map(s => s.trim()).filter(s => s.startsWith('UPDATE'))
     for (const [i, { steps: _, ...e }] of starterExercises.entries()) await u.call('PUT', '/exercises/s' + i, { ...e, bpm: 99 })

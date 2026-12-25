@@ -1,6 +1,7 @@
 // Validation for everything a client can send. The Worker trusts nothing that has not been through here.
 import { z } from 'zod'
 import { modes, ratings } from './domain'
+import { parseScale } from './scales'
 
 export const idSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 export const dateSchema = z.iso.date().refine(d => d >= '1950-01-01' && d <= '2200-01-01', 'Date out of range')
@@ -24,6 +25,7 @@ export const exerciseSchema = z.object({
   name, category: idSchema, subcategory: text(120).default(''), objective: long, strategy: long,
   /** Left out by pages that were open before this existed, and then what is stored stays. */
   steps: text(4000).optional(),
+  scale: z.string().refine(s => !s || parseScale(s), 'Unknown scale').optional(),
   minutes: z.number().int().min(1).max(240).optional(), bpm, targetBpm: bpm, mode: z.enum(modes), pieceId: idSchema.optional(),
   chords: z.array(chordRef).max(40).default([]), links, archived: z.boolean().default(false),
   /** Used only when the exercise is created: the first day it is due. */

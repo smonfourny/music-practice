@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { advance, agenda, buildSession, defaultSettings, drillDone, drillGoal, drillMark, drillNote, due, hardPart, inRotation, interleave, newDrill, nextPracticeDay, plusDays, quietDay, readyMade, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, wholeId, type Exercise, type Log, type Schedule } from '../shared/domain'
 
 const ex = (id: string, category: string, over: Partial<Exercise> = {}): Exercise => ({
-  id, name: id, category, subcategory: category + '-sub', objective: '', strategy: '', steps: '', minutes: 5, mode: 'spaced', chords: [], links: [], archived: false,
+  id, name: id, category, subcategory: category + '-sub', objective: '', strategy: '', steps: '', scale: '', minutes: 5, mode: 'spaced', chords: [], links: [], archived: false,
   schedule: { step: 0, due: '2026-01-01' }, ...over,
 })
 const log = (date: string, over: Partial<Log> = {}): Log => ({
