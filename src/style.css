@@ -277,7 +277,7 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .chord .finger { fill: #fff; font: 700 10px var(--display); }
 .chord .mark { fill: #4b5e4f; font-size: 13px; }
 .chord .fret-no { fill: #4b5e4f; font: 700 11px var(--display); }
-.ready + h3 { margin-top: 20px; }
+.ready + h3, .dialog .full + h3 { margin-top: 20px; }
 .dialog .chips { margin: 10px 0 12px; }
 .dialog .chips + .primary.full { margin-bottom: 14px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 12px 0; }

@@ -2,9 +2,11 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { chordChanges, DEFAULT_MINUTES, hardPart, isRestDay, quietDay, readyMade, wholeId, wholePieceSteps } from '../shared/domain'
+import { parseScale, scaleExercise, scaleLabel } from '../shared/scales'
 import type { ExerciseInput } from '../shared/schema'
 import { ChordPicker, useChords } from './chords'
 import { ExerciseDialog, PieceDialog } from './forms'
+import { ScalePicker } from './scales'
 import { go, newId, useStore, useToday } from './store'
 import { Dialog, Dot, showDate, text, useSubmit } from './ui'
 
@@ -31,8 +33,8 @@ export function useAdd() {
 /** Exercises that come with the app. A new one can join today, or wait for a day on which nothing else is new. */
 function ReadyList({ category }: { category?: string }) {
   const { data } = useStore(), today = useToday(), { add, home } = useAdd(), [busy, setBusy] = useState('')
-  // What is not in the library yet comes first. The order stays put while exercises are added.
-  const [list] = useState(() => { const all = readyMade.filter(e => !category || e.category === category), has = (e: { name: string }) => data.exercises.some(x => x.name === e.name); return [...all.filter(e => !has(e)), ...all.filter(has)] })
+  // Plain scales are left out for one category, because the menus above the list make them. What is not in the library yet comes first. The order stays put while exercises are added.
+  const [list] = useState(() => { const all = readyMade.filter(e => !category || (e.category === category && !('scale' in e && e.name === scaleLabel(e.scale ?? '')))), has = (e: { name: string }) => data.exercises.some(x => x.name === e.name); return [...all.filter(e => !has(e)), ...all.filter(has)] })
   const later = quietDay(data.exercises, today, d => isRestDay(d, data.settings, data.days.find(p => p.date === d)))
   const start = async (e: Entry, day: string) => { setBusy(e.name); await add(e, day); setBusy('') }
   return <div className="ready">{list.map(e => { const own = data.exercises.find(x => x.name === e.name); return <div className="simple-row" key={e.name}><div className="grow"><strong>{e.name}</strong><p>{e.objective}</p><p className="detail"><Dot category={home(e.category)} />{[home(e.category)?.name, `${e.minutes} min`].filter(Boolean).join(' · ')}</p></div>
@@ -46,6 +48,14 @@ function OwnForm({ category, onDone }: { category?: string; onDone: () => void }
   return <form onSubmit={form.onSubmit}><label>What is it called?<input name="name" required maxLength={200} autoFocus={!category} placeholder="e.g. Travis picking" /></label>
     {!category && <label>Where does it belong?<select name="category">{usable.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
     <button className={category ? 'secondary full' : 'primary full'} disabled={form.busy}>Add to today</button></form>
+}
+
+/** A key and a scale are enough: the exercise shows all five shapes. */
+function ScaleForm({ onDone }: { onDone: () => void }) {
+  const { data } = useStore(), { add } = useAdd(), [id] = useState(newId), [busy, setBusy] = useState(false), [scale, setScale] = useState('A|major')
+  const { root, kind } = parseScale(scale)!, own = data.exercises.find(e => !e.archived && (e.scale === scale || e.name === scaleLabel(scale)))
+  return <><ScalePicker value={scale} onChange={setScale} /><p className="hint">{kind.about} You get its five CAGED shapes on the fretboard.</p>
+    {own ? <a className="secondary full" href={'#/exercises/' + own.id} onClick={onDone}>Open {own.name}</a> : <button className="primary full" disabled={busy} onClick={async () => { setBusy(true); if (await add(scaleExercise(root, kind.id), undefined, id)) onDone(); setBusy(false) }}>Add {scaleLabel(scale)} to today</button>}</>
 }
 
 function ChordsForm({ onDone }: { onDone: () => void }) {
@@ -90,7 +100,7 @@ export function AddDialog({ start = 'menu', pieceId, onClose }: { start?: AddVie
   const category = view.startsWith('category:') ? data.categories.find(c => c.id === view.slice(9)) : undefined
   if (view === 'custom') return start === 'piece' ? <PieceDialog onClose={onClose} /> : <ExerciseDialog pieceId={pieceId} category={start.startsWith('category:') ? start.slice(9) : undefined} onClose={onClose} />
   const has = (id: string) => data.categories.some(c => c.id === id && !c.archived)
-  const tiles = ([['category:scales', 'A scale', 'Scales, thirds and arpeggios', has('scales')], ['chords', 'Chords', 'Changes between chords you choose', true], ['category:rhythm', 'A rhythm', 'Strumming and keeping time', has('rhythm')], ['piece', 'A piece', 'All you need is its title', true],
+  const tiles = ([['category:scales', 'A scale', 'Any key, in five CAGED shapes', has('scales')], ['chords', 'Chords', 'Changes between chords you choose', true], ['category:rhythm', 'A rhythm', 'Strumming and keeping time', has('rhythm')], ['piece', 'A piece', 'All you need is its title', true],
     ['part', 'Part of a piece', 'A hard spot or a section', data.pieces.some(p => !p.archived && !p.suspendedOn)], ['ready', 'Ready-made exercises', 'Everything the app has', true], ['other', 'Something else', 'Give it a name', true]] as const).filter(t => t[3])
   const views: Record<string, [string, ReactNode]> = {
     menu: ['What do you want to practice?', <div className="tiles">{tiles.map(([to, name, how]) => <button key={to} className="drill-card" onClick={() => setView(to)}><strong>{name}</strong><span>{how}</span></button>)}</div>],
@@ -98,7 +108,7 @@ export function AddDialog({ start = 'menu', pieceId, onClose }: { start?: AddVie
     ready: ['Ready-made exercises', <><p>Each one comes with steps. Start one today, or later, on the next day without other new material. Once added, an exercise is yours to edit.</p><ReadyList /></>],
     other: ['Something else', <OwnForm onDone={onClose} />],
   }
-  const [title, body] = category ? [`Add to ${category.name}`, <><ReadyList category={category.id} /><h3>Or something of your own</h3><OwnForm category={category.id} onDone={onClose} /></>] : views[view] ?? views.menu
+  const [title, body] = category ? [`Add to ${category.name}`, <>{category.id === 'scales' && <><ScaleForm onDone={onClose} /><h3>Or a ready-made exercise</h3></>}<ReadyList category={category.id} /><h3>Or something of your own</h3><OwnForm category={category.id} onDone={onClose} /></>] : views[view] ?? views.menu
   return <Dialog title={title} onClose={onClose}>
     {start === 'menu' && view !== 'menu' && <button className="subtle flush" onClick={() => setView('menu')}><ChevronLeft size={16} /> Back</button>}
     <div key={view}>{body}</div>
