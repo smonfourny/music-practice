@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Archive, ArchiveRestore, ExternalLink, Pause, Pencil, Play, Plus } from 'lucide-react'
-import { isRestDay, nextPracticeDay, phase, resumeDates, type Exercise, type Link, type Log, type Piece } from '../shared/domain'
+import { isRestDay, isWhole, nextPracticeDay, phase, resumeDates, type Exercise, type Link, type Log, type Piece } from '../shared/domain'
 import { TempoChart } from './charts'
 import { ChordStrip } from './chords'
 import { ExerciseDialog, LogDialog, PieceDialog } from './forms'
@@ -29,7 +29,7 @@ export function ExercisesPage() {
       const list = shown.filter(e => e.category === c.id)
       if (!list.length && (q || archived)) return null
       return <Panel key={c.id} title={<><Dot category={c} /> {c.name}</>} side={!archived && <button className="icon" aria-label={`Add an exercise to ${c.name}`} onClick={() => setAdding(c.id)}><Plus size={18} /></button>}>
-        {list.map(e => <div className="simple-row" key={e.id}><div className="grow"><a className="text-button" href={'#/exercises/' + e.id}>{e.name}</a><p>{[e.subcategory, e.mode === 'spaced' && phase(e.schedule.step), e.minutes && `${e.minutes} min`, e.pieceId && data.pieces.find(p => p.id === e.pieceId)?.name].filter(Boolean).join(' · ')}</p></div>
+        {list.map(e => <div className="simple-row" key={e.id}><div className="grow"><a className="text-button" href={'#/exercises/' + e.id}>{e.name}</a><p>{[e.subcategory, e.mode === 'spaced' && phase(e.schedule.step), e.minutes && `${e.minutes} min`, !isWhole(e) && e.pieceId && data.pieces.find(p => p.id === e.pieceId)?.name].filter(Boolean).join(' · ')}</p></div>
           <span className="tag">{dueText(e)}</span>{!archived && <button className="secondary small hide-small" onClick={() => setLogging(e)}>Log</button>}</div>)}
         {!list.length && <p className="empty">Nothing here yet.</p>}</Panel>
     })}
@@ -47,7 +47,7 @@ export function ExercisePage({ id }: { id: string }) {
   const logs = data.logs.filter(l => l.exerciseId === id), total = logs.reduce((n, l) => n + (l.minutes ?? 0), 0), piece = data.pieces.find(p => p.id === e.pieceId)
   const rated = [...logs].reverse().filter(l => l.startRating ?? l.rating).slice(-14)
   return <><a className="back" href="#/exercises">← Exercises</a>
-    <PageHead title={e.name} sub={[category?.name, e.subcategory, piece?.name].filter(Boolean).join(' · ')}>
+    <PageHead title={e.name} sub={[category?.name, e.subcategory, !isWhole(e) && piece?.name].filter(Boolean).join(' · ')}>
       <button className="primary" onClick={() => setLog('new')}><Plus size={17} /> Log practice</button><button className="secondary" onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>
       <button className="secondary" onClick={async () => { if (await saveExercise(e.id, { ...exerciseInput(e), archived: !e.archived })) say(e.archived ? 'Restored' : 'Archived. Its history is kept.') }}>{e.archived ? <><ArchiveRestore size={15} /> Restore</> : <><Archive size={15} /> Archive</>}</button></PageHead>
     <div className="metrics"><div className="metric"><span className="metric-label">Next session</span><strong className="words">{dueText(e)}</strong><span className="muted">{e.mode === 'spaced' ? phase(e.schedule.step) : ''}</span></div>
@@ -78,13 +78,13 @@ export function RepertoirePage() {
     say(back.length > 2 ? `Welcome back to ${p.name}. Its passages return two a day.` : `Welcome back to ${p.name}.`)
   }
   const visible = data.pieces.filter(p => p.archived === archived).sort((a, b) => +!!a.suspendedOn - +!!b.suspendedOn)
-  return <><PageHead title="Repertoire" sub="Log a whole piece, or give its hard passages a schedule of their own."><button className="primary" onClick={() => setPiece('new')}><Plus size={17} /> Add piece</button></PageHead>
+  return <><PageHead title="Repertoire" sub="Each piece is part of your plan. Give its hard passages a schedule of their own."><button className="primary" onClick={() => setPiece('new')}><Plus size={17} /> Add piece</button></PageHead>
     {(count > 0 || archived) && <div className="filters"><label className="checkbox-line"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} /> Archived ({count})</label></div>}
     {visible.map(p => {
-      const passages = data.exercises.filter(e => e.pieceId === p.id && !e.archived), last = data.logs.find(l => l.pieceId === p.id)
+      const passages = data.exercises.filter(e => e.pieceId === p.id && !e.archived).sort((a, b) => +isWhole(b) - +isWhole(a)), last = data.logs.find(l => l.pieceId === p.id)
       return <Panel key={p.id} title={p.name} sub={[p.artist, p.suspendedOn && `suspended since ${showDate(p.suspendedOn, { month: 'short', day: 'numeric' })}`, last && `last practiced ${showDate(last.date)}`].filter(Boolean).join(' · ')} side={<div className="actions">{!p.archived && (p.suspendedOn ? <button className="primary small" onClick={() => void resume(p)}><Play size={14} /> Resume</button> : <button className="secondary small" onClick={() => void suspend(p)}><Pause size={14} /> Suspend</button>)}<button className="secondary small" onClick={() => setLogging(p.id)}>Log piece</button><button className="icon" aria-label={`Edit ${p.name}`} onClick={() => setPiece(p)}><Pencil size={16} /></button></div>}>
         {(p.notes || p.links.length > 0) && <div className="pad stack">{p.notes && <p>{p.notes}</p>}<Links links={p.links} /></div>}
-        {passages.map(e => <div className="simple-row" key={e.id}><div className="grow"><a className="text-button" href={'#/exercises/' + e.id}>{e.name}</a><p>{e.objective}</p></div><span className="tag">{dueText(e)}</span></div>)}
+        {passages.map(e => <div className="simple-row" key={e.id}><div className="grow"><a className="text-button" href={'#/exercises/' + e.id}>{isWhole(e) ? 'Whole piece' : e.name}</a><p>{e.objective}</p></div><span className="tag">{dueText(e)}</span></div>)}
         <button className="subtle" onClick={() => setPassage(p.id)}><Plus size={16} /> Add passage</button></Panel>
     })}
     {!data.pieces.some(p => p.archived === archived) && <Panel><p className="empty">{archived ? 'No archived pieces.' : 'Add a piece that you are learning.'}</p></Panel>}

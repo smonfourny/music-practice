@@ -28,5 +28,6 @@ Gebrian has not tested or endorsed these.
 - Editing, deleting or back-dating an entry replays the history, so the schedule is always what that history gives.
 - The 20-second pause between blocks.
 - The focus category (rhythm, by default) comes early each day and gets at least two blocks. One pulse drill a day is suggested as well.
+- Every piece has an item for playing it whole, on the same steps as an exercise. Logging only a section of a piece does not move it unless you ask.
 - Sessions that fall on a rest day move to the next practice day. Nothing is ever shown as missed.
 - Passages of a suspended piece leave the plan. When it is resumed, what came due returns two passages a day at the stage it had, and the first try decides from there.

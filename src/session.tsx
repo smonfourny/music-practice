@@ -37,14 +37,14 @@ function Setup({ start }: { start: (b: Block[]) => void }) {
   const [interleaved, setInterleaved] = useState(true), [off, setOff] = useState<string[]>([])
   const left = items.filter(e => !done.has(e.id)), chosen = left.filter(e => !off.includes(e.id)), blocks = buildSession(chosen, data.settings, interleaved)
   const seconds = blocks.reduce((n, b) => n + b.seconds, 0)
-  if (!left.length) return <><PageHead title="Guided session" /><Panel><p className="empty">Nothing is left for today. Add an exercise on the Today page to practice more.</p></Panel><a className="secondary" href="#/today">Back to Today</a></>
-  return <><PageHead title="Guided session" sub="Choose what to include. The timer moves you on, so you do not have to decide." />
+  if (!left.length) return <><PageHead title="Timed session" /><Panel><p className="empty">Nothing is left for today. Add an exercise on the Today page to practice more.</p></Panel><a className="secondary" href="#/today">Back to Today</a></>
+  return <><PageHead title="Timed session" sub="Choose what to include, then put the screen where you can see it. A sound tells you when to change, and the next exercise shows ahead of time." />
     <Panel title="Include">{left.map(e => <label className="simple-row checkbox-row" key={e.id}><input type="checkbox" checked={!off.includes(e.id)} onChange={() => setOff(o => (o.includes(e.id) ? o.filter(x => x !== e.id) : [...o, e.id]))} /><span className="grow">{e.name}</span><span className="muted">{e.minutes ?? 5} min</span></label>)}</Panel>
     <Panel title="Order"><div className="choices">
       <label className="choice"><input type="radio" name="order" checked={interleaved} onChange={() => setInterleaved(true)} /><span><strong>Interleaved</strong><br />Short blocks that rotate. You return to each exercise after contrasting work. It feels harder and tends to last better.</span></label>
-      <label className="choice"><input type="radio" name="order" checked={!interleaved} onChange={() => setInterleaved(false)} /><span><strong>One at a time</strong><br />Each exercise in a single block. Useful for a first encounter.</span></label>
+      <label className="choice"><input type="radio" name="order" checked={!interleaved} onChange={() => setInterleaved(false)} /><span><strong>Fewer changes</strong><br />Each exercise in a single block. Easier to follow, and useful for a first encounter.</span></label>
     </div></Panel>
-    {!!blocks.length && <Panel title="Plan" sub={`${minutesText(Math.round(seconds / 60))} with breaks`}><ol className="plan">{blocks.map((b, i) => <li key={i} className={b.kind === 'break' ? (b.long ? 'long-break' : 'micro') : ''}>
+    {!!blocks.length && <Panel title="Plan" sub={`${minutesText(Math.round(seconds / 60))} with breaks, ${plural(blocks.filter(b => b.kind === 'work').length - 1, 'change')}`}><ol className="plan">{blocks.map((b, i) => <li key={i} className={b.kind === 'break' ? (b.long ? 'long-break' : 'micro') : ''}>
       <span>{b.kind === 'break' ? (b.long ? 'Break' : 'Short pause') : data.exercises.find(e => e.id === b.exerciseId)?.name}{b.kind === 'work' && b.parts > 1 && <small> {b.part} of {b.parts}</small>}</span><span className="muted">{clock(b.seconds)}</span></li>)}</ol></Panel>}
     <button className="primary full big" disabled={!blocks.length} onClick={() => { void metronome.context(); start(blocks) }}>Start</button></>
 }
@@ -73,15 +73,34 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
   }
   const endBlock = () => {
     const practised = tally()
-    if (block.kind === 'work' && block.part === block.parts && work) { metronome.stop(); update({ ...s, practised, spent, since: null, assessing: block.exerciseId }) } else moveTo({ ...s, practised }, s.index + 1)
+    metronome.stop()
+    if (block.kind === 'work' && block.part === block.parts && work) { update({ ...s, practised, spent, since: null, assessing: block.exerciseId }) } else moveTo({ ...s, practised }, s.index + 1)
   }
   const ended = useRef(-1)
   useEffect(() => {
     if (remaining > 0 || s.assessing || ended.current === s.index) return
     ended.current = s.index
-    void metronome.chime().catch(() => {})
+    void metronome.cue(block.kind === 'break' ? 'go' : 'rest').catch(() => {})
     endBlock()
   })
+  const soon = !s.assessing && remaining <= 10 && remaining > 0, warned = useRef(-1)
+  useEffect(() => {
+    if (!soon || !s.since || block.kind === 'break' || warned.current === s.index) return
+    warned.current = s.index
+    void metronome.cue('soon').catch(() => {})
+  })
+  const toggle = () => update(s.since ? { ...s, spent, since: null } : { ...s, since: Date.now() })
+  // Space, and the keys that Bluetooth page-turner pedals send, work without putting the guitar down.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (s.assessing || e.repeat || (e.target instanceof Element && e.target.closest('input, textarea, select, button, a, dialog'))) return
+      if (e.key === ' ') toggle(); else if (e.key === 'PageDown' || e.key === 'ArrowRight') endBlock(); else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  const next = upcoming?.kind === 'work' ? exercise(upcoming.exerciseId) : undefined
   /** Leaves an exercise out of the rest of the session, together with the pauses that followed its blocks. */
   const drop = (id: string) => {
     const practised = tally(), rest: Block[] = []
@@ -111,14 +130,16 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
     {assessed ? <Assess key={assessed.id + s.index} exercise={assessed} first={s.first[assessed.id]} save={async v => {
       if (await saveEntry(assessed.id, s.practised[assessed.id] ?? 60, v)) moveTo({ ...s, logged: [...s.logged, assessed.id] }, s.index + 1)
     }} /> : <Panel>
-      <div className="session-main">
+      <div className={block.kind === 'break' ? 'session-main break-screen' : 'session-main'}>
         {block.kind === 'break' ? <><div className="eyebrow">{block.long ? 'Break' : 'Short pause'}</div><h1>{block.long ? 'Put the guitar down' : 'Let go for a moment'}</h1>
-          <p>{block.long ? 'Stand up, move, look away from the screen.' : 'Hands still. Your brain replays what you just did.'}{upcoming?.kind === 'work' && ` Next: ${exercise(upcoming.exerciseId)?.name ?? 'next exercise'}.`}</p></>
+          <p>{block.long ? 'Stand up, move, look away from the screen.' : 'Hands still. Your brain replays what you just did.'}</p></>
           : <><div className="eyebrow">{block.parts > 1 ? `Visit ${block.part} of ${block.parts}` : 'Practice'}</div><h1>{work?.name ?? 'Removed exercise'}</h1>
             <p className="detail center"><Dot category={data.categories.find(c => c.id === work?.category)} />{work?.subcategory}</p>{work?.objective && <p>{work.objective}</p>}{work?.strategy && <p><strong>Strategy:</strong> {work.strategy}</p>}</>}
         <div className="countdown" role="timer" aria-label={`${Math.ceil(remaining / 60)} minutes left`}>{clock(Math.max(0, remaining))}</div>
-        <div className="actions center"><button className="primary big" onClick={() => update(s.since ? { ...s, spent, since: null } : { ...s, since: Date.now() })}>{paused ? <><Play size={18} /> Resume</> : <><Pause size={18} /> Pause</>}</button>
+        <p className={soon ? 'next-up soon' : 'next-up'} aria-live="polite">{next ? <>{soon ? 'Get ready' : 'Up next'}: <strong>{next.name}</strong>{next.bpm ? ` at ${next.bpm} BPM` : ''}{block.kind === 'break' && next.objective && <><br />{next.objective}</>}</> : 'Last one. Then you are done.'}</p>
+        <div className="actions center"><button className="primary big" onClick={toggle}>{paused ? <><Play size={18} /> Resume</> : <><Pause size={18} /> Pause</>}</button>
           <button className="secondary big" onClick={endBlock}><SkipForward size={18} /> {block.kind === 'break' ? 'Skip the break' : block.part === block.parts ? 'Done' : 'Next block'}</button></div>
+        <p className="hint hide-small">Space pauses. The right arrow, or a page-turner pedal, moves on.</p>
       </div>
       {work && block.kind === 'work' && <div className="session-tools">
         {block.part === 1 && !!work.schedule.lastPractice && <RatingPicker label="Play it once, cold. How was that first try?" value={s.first[work.id]} onChange={r => { const first = { ...s.first }; if (r) first[work.id] = r; else delete first[work.id]; update({ ...s, first }) }} />}

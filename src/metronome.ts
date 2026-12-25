@@ -174,10 +174,10 @@ class Engine {
     osc.connect(gain).connect(this.out!)
     osc.start(time); osc.stop(time + 0.06)
   }
-  /** A soft two-note chime for the end of a practice block. */
-  async chime() {
+  /** Cues that need no look at the screen: `soon` before a change, `rest` when a block ends, `go` when one begins. */
+  async cue(kind: 'soon' | 'rest' | 'go') {
     const ctx = await this.context()
-    for (const [i, f] of [659, 880].entries()) {
+    for (const [i, f] of { soon: [659], rest: [880, 659], go: [659, 880] }[kind].entries()) {
       const osc = ctx.createOscillator(), gain = ctx.createGain(), t = ctx.currentTime + i * 0.18
       osc.frequency.value = f
       gain.gain.setValueAtTime(0.25, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.7)

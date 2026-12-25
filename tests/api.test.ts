@@ -153,6 +153,13 @@ describe('practice data', () => {
     await a('PUT', '/pieces/p1', { name: 'Blue Bossa' })
     expect((await a('GET', '/data')).body.pieces[0]).not.toHaveProperty('suspendedOn')
   })
+  it('gives pieces that already existed an item in the plan, once', async () => {
+    const u = await signIn(), sql = readFileSync('migrations/0003_whole_pieces.sql', 'utf8').replace(/--.*$/gm, '')
+    await u.call('PUT', '/pieces/p1', { name: 'Blue Bossa' })
+    for (let i = 0; i < 2; i++) await db.prepare(sql).run()
+    const { exercises } = (await u.call('GET', '/data')).body
+    expect(exercises.map((e: any) => [e.id, e.name, e.pieceId, e.mode, e.schedule.step])).toEqual([['whole_p1', 'Blue Bossa', 'p1', 'spaced', 0]])
+  })
   it('protects history: an exercise with logs can be archived but not deleted', async () => {
     await a('PUT', '/logs/l1', log())
     expect((await a('DELETE', '/exercises/e1')).status).toBe(409)

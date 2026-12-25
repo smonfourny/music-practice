@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advance, agenda, buildSession, defaultSettings, due, inRotation, interleave, nextPracticeDay, plusDays, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, type Exercise, type Log, type Schedule } from '../shared/domain'
+import { advance, agenda, buildSession, defaultSettings, due, inRotation, interleave, nextPracticeDay, plusDays, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, wholeId, type Exercise, type Log, type Schedule } from '../shared/domain'
 
 const ex = (id: string, category: string, over: Partial<Exercise> = {}): Exercise => ({
   id, name: id, category, subcategory: category + '-sub', objective: '', strategy: '', minutes: 5, mode: 'spaced', chords: [], links: [], archived: false,
@@ -133,6 +133,8 @@ describe('guided session', () => {
     const [a, b, c] = [ex('a', 'x'), ex('b', 'x'), ex('c', 'x', { schedule: { step: 5, due: '2026-01-01' } })]
     expect(similarNew([a, b, c, ex('d', 'y')]).map(p => p.map(e => e.id))).toEqual([['a', 'b']])
   })
+  it('does not call two whole pieces alike', () =>
+    expect(similarNew(['p', 'q'].map(p => ex(wholeId(p), 'repertoire', { pieceId: p, subcategory: 'Whole piece' })))).toEqual([]))
   it('counts serial practice: a mistake erases the ticks of that spot only', () => {
     expect(serialMark([4, 2], 0, true)).toEqual([5, 2])
     expect(serialMark([4, 2], 0, false)).toEqual([0, 2])

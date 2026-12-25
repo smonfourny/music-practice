@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { modes, strategies, type Exercise, type Link, type Log, type Mode, type Piece, type Rating } from '../shared/domain'
-import { newId, useStore, useToday } from './store'
+import { isWhole, modes, strategies, wholeId, type Exercise, type Link, type Log, type Mode, type Piece, type Rating } from '../shared/domain'
+import { exerciseInput, newId, useStore, useToday } from './store'
 import { ConfirmButton, Dialog, number, RatingPicker, text, useSubmit } from './ui'
 
 export const modeLabel: Record<Mode, string> = { spaced: 'Spaced: rests between sessions', routine: 'Routine: every practice day', flexible: 'Flexible: only when you choose it' }
@@ -21,18 +21,23 @@ function LinksField({ links, onChange }: { links: Link[]; onChange: (l: Link[]) 
 export function LogDialog({ log, exercise, pieceId, date, onClose }: { log?: Log; exercise?: Exercise; pieceId?: string; date?: string; onClose: () => void }) {
   const { data, saveLog, deleteLog, say } = useStore(), today = useToday()
   const [id] = useState(() => log?.id ?? newId())
-  const [target, setTarget] = useState(log?.exerciseId ?? exercise?.id ?? (log?.pieceId ?? pieceId ? 'piece:' + (log?.pieceId ?? pieceId) : ''))
+  const [target, setTarget] = useState(() => {
+    // A whole piece is picked as a piece, whether it was logged before or after it had an item in the plan.
+    const id = log?.exerciseId ?? exercise?.id, whole = data.exercises.find(e => e.id === id && isWhole(e))?.pieceId ?? (id ? undefined : log?.pieceId ?? pieceId)
+    return whole ? 'piece:' + whole : id ?? ''
+  })
+  const [section, setSection] = useState(log?.section ?? '')
   const [day, setDay] = useState(log?.date ?? date ?? today)
   const [rating, setRating] = useState<Rating | undefined>(log?.rating), [first, setFirst] = useState<Rating | undefined>(log?.startRating)
-  const ex = data.exercises.find(e => e.id === target), piece = data.pieces.find(p => 'piece:' + p.id === target)
-  // Practising something before it is due should not move its schedule unless the user says so.
+  const piece = data.pieces.find(p => 'piece:' + p.id === target), ex = data.exercises.find(e => e.id === (piece ? wholeId(piece.id) : target))
+  // Practising something before it is due, or only a section of a piece, should not move its schedule unless the user says so.
   const [counts, setCounts] = useState<boolean | undefined>(log?.affectsSchedule)
-  const affects = counts ?? (!!ex && ex.schedule.due <= day)
+  const affects = counts ?? (!!ex && ex.schedule.due <= day && !(piece && section.trim()))
   const last = ex && data.logs.find(l => l.exerciseId === ex.id && l.id !== id && l.nextFocus)
   const form = useSubmit(async f => {
     const saved = await saveLog(id, {
-      exerciseId: ex?.id, pieceId: ex?.pieceId ?? piece?.id, category: ex?.category ?? (text(f, 'category') || undefined), name: ex?.name ?? piece?.name ?? text(f, 'name'),
-      section: text(f, 'section'), date: day, minutes: number(f, 'minutes'), bpm: number(f, 'bpm'), startRating: ex && first, rating, affectsSchedule: !!ex && affects,
+      exerciseId: ex?.id, pieceId: ex?.pieceId ?? piece?.id, category: ex?.category ?? (text(f, 'category') || undefined), name: piece?.name ?? ex?.name ?? text(f, 'name'),
+      section: piece ? section : '', date: day, minutes: number(f, 'minutes'), bpm: number(f, 'bpm'), startRating: ex && first, rating, affectsSchedule: !!ex && affects,
       goal: text(f, 'goal'), obstacle: text(f, 'obstacle'), strategy: text(f, 'strategy'), nextFocus: text(f, 'nextFocus'), notes: text(f, 'notes'),
     })
     if (saved) { say(log ? 'Changes saved' : 'Practice logged'); onClose() }
@@ -41,11 +46,11 @@ export function LogDialog({ log, exercise, pieceId, date, onClose }: { log?: Log
   return <Dialog title={log ? 'Edit practice' : 'Log practice'} onClose={onClose}><form onSubmit={form.onSubmit}>
     <label>Practice item<select value={target} onChange={e => { setTarget(e.target.value); setCounts(undefined) }}>
       <option value="">Something else (free text)</option>
-      <optgroup label="Exercises and passages">{data.exercises.filter(listed(false, log?.exerciseId)).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</optgroup>
+      <optgroup label="Exercises and passages">{data.exercises.filter(e => !isWhole(e)).filter(listed(false, log?.exerciseId)).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</optgroup>
       <optgroup label="Whole pieces">{data.pieces.filter(listed(false, log?.pieceId)).map(p => <option key={p.id} value={'piece:' + p.id}>{p.name}</option>)}</optgroup>
     </select></label>
     {!ex && !piece && <label>What did you practice?<input name="name" required maxLength={200} defaultValue={log?.name} placeholder="e.g. Jazz chord voicings" /></label>}
-    {piece && <label>Section (optional)<input name="section" maxLength={200} defaultValue={log?.section} placeholder="e.g. Bridge, or leave empty for the whole piece" /></label>}
+    {piece && <label>Section (optional)<input maxLength={200} value={section} onChange={e => setSection(e.target.value)} placeholder="e.g. Bridge, or leave empty for the whole piece" /></label>}
     {!ex && <label>Category (optional)<select key={target} name="category" defaultValue={log?.category ?? (piece && data.categories.some(c => c.id === 'repertoire') ? 'repertoire' : '')}><option value="">None</option>{data.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
     {last && <p className="hint"><strong>Last time you wrote:</strong> {last.nextFocus}</p>}
     <div className="form-row">
@@ -74,6 +79,7 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
   const usable = data.categories.filter(c => !c.archived || c.id === exercise?.category)
   const [cat, setCat] = useState(exercise?.category ?? category ?? (pieceId && usable.some(c => c.id === 'repertoire') ? 'repertoire' : usable[0]?.id ?? ''))
   const [links, setLinks] = useState(exercise?.links ?? []), [strategy, setStrategy] = useState(exercise?.strategy ?? '')
+  const whole = !!exercise && isWhole(exercise)
   const subs = data.categories.find(c => c.id === cat)?.subcategories ?? []
   const form = useSubmit(async f => {
     const saved = await saveExercise(id, {
@@ -85,7 +91,7 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
   })
   const current = exercise?.subcategory
   return <Dialog title={exercise ? 'Edit exercise' : pieceId ? 'Add passage' : 'Add exercise'} onClose={onClose}><form onSubmit={form.onSubmit}>
-    <label>Name<input name="name" required maxLength={200} defaultValue={exercise?.name} autoFocus /></label>
+    <label>Name<input name="name" required maxLength={200} defaultValue={exercise?.name} readOnly={whole} autoFocus={!whole} /></label>
     <div className="form-row">
       <label>Category<select required value={cat} onChange={e => setCat(e.target.value)}>{usable.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label>Subcategory<select key={cat} name="subcategory" defaultValue={cat === exercise?.category ? current : subs[0]}><option value="">None</option>
@@ -101,27 +107,33 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
     </div>
     <label>Scheduling<select name="mode" defaultValue={exercise?.mode ?? 'spaced'}>{modes.map(m => <option key={m} value={m}>{modeLabel[m]}</option>)}</select></label>
     {!exercise && <label>First practice day<input name="startDue" type="date" min={today} defaultValue={today} /></label>}
-    <label>Part of a piece (optional)<select name="pieceId" defaultValue={exercise?.pieceId ?? pieceId ?? ''}><option value="">No</option>{data.pieces.filter(p => !p.archived || p.id === exercise?.pieceId).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    {whole ? <input type="hidden" name="pieceId" value={exercise.pieceId} /> : <label>Part of a piece (optional)<select name="pieceId" defaultValue={exercise?.pieceId ?? pieceId ?? ''}><option value="">No</option>{data.pieces.filter(p => !p.archived || p.id === exercise?.pieceId).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
     <LinksField links={links} onChange={setLinks} />
     <button className="primary full" disabled={form.busy}>{form.busy ? 'Saving…' : 'Save exercise'}</button>
-    {exercise && !data.logs.some(l => l.exerciseId === exercise.id) && <ConfirmButton confirm="Delete for good?" onConfirm={async () => { if (await remove('exercises', id)) { onClose(); location.hash = '#/exercises' } }}>Delete exercise</ConfirmButton>}
+    {exercise && !whole && !data.logs.some(l => l.exerciseId === exercise.id) && <ConfirmButton confirm="Delete for good?" onConfirm={async () => { if (await remove('exercises', id)) { onClose(); location.hash = '#/exercises' } }}>Delete exercise</ConfirmButton>}
   </form></Dialog>
 }
 
 export function PieceDialog({ piece, onClose }: { piece?: Piece; onClose: () => void }) {
-  const { data, save, remove } = useStore()
+  const { data, save, saveExercise, remove } = useStore(), today = useToday()
   const [id] = useState(() => piece?.id ?? newId()), [links, setLinks] = useState(piece?.links ?? [])
-  const used = piece && (data.logs.some(l => l.pieceId === id) || data.exercises.some(e => e.pieceId === id))
+  const used = piece && (data.logs.some(l => l.pieceId === id) || data.exercises.some(e => e.pieceId === id && !isWhole(e)))
+  const whole = data.exercises.find(e => e.id === wholeId(id)), home = data.categories.find(c => c.id === 'repertoire') ?? data.categories.find(c => !c.archived)
   const form = useSubmit(async f => {
-    if (await save('pieces', id, { name: text(f, 'name'), artist: text(f, 'artist'), notes: text(f, 'notes'), links, archived: piece?.archived ?? false })) onClose()
+    const name = text(f, 'name')
+    if (!(await save('pieces', id, { name, artist: text(f, 'artist'), notes: text(f, 'notes'), links, archived: piece?.archived ?? false, suspendedOn: piece?.suspendedOn }))) return
+    const plan = { name, mode: text(f, 'mode') as Mode, minutes: number(f, 'minutes'), pieceId: id }
+    if (whole ? await saveExercise(whole.id, { ...exerciseInput(whole), ...plan }) : !home || await saveExercise(wholeId(id), { ...plan, category: home.id, subcategory: 'Whole piece', startDue: today })) onClose()
   })
   return <Dialog title={piece ? 'Edit piece' : 'Add piece'} onClose={onClose}><form onSubmit={form.onSubmit}>
     <label>Title<input name="name" required maxLength={200} defaultValue={piece?.name} autoFocus /></label>
     <label>Artist or composer<input name="artist" maxLength={200} defaultValue={piece?.artist} /></label>
     <label>Notes<textarea name="notes" rows={3} maxLength={4000} defaultValue={piece?.notes} /></label>
+    <div className="form-row"><label>Practice the whole piece<select name="mode" defaultValue={whole?.mode ?? 'spaced'}><option value="spaced">Spaced: rests between sessions</option><option value="routine">Every practice day</option><option value="flexible">Only when I add it</option></select></label>
+      <label>Minutes<input name="minutes" type="number" inputMode="numeric" min="1" max="240" defaultValue={whole ? whole.minutes : 10} /></label></div>
     <LinksField links={links} onChange={setLinks} />
     <button className="primary full" disabled={form.busy}>Save piece</button>
     {piece && <button type="button" className="subtle" onClick={async () => { if (await save('pieces', id, { ...piece, archived: !piece.archived })) onClose() }}>{piece.archived ? 'Restore piece' : 'Archive piece'}</button>}
-    {piece && !used && <ConfirmButton confirm="Delete for good?" onConfirm={async () => { if (await remove('pieces', id)) onClose() }}>Delete piece</ConfirmButton>}
+    {piece && !used && <ConfirmButton confirm="Delete for good?" onConfirm={async () => { if ((!whole || await remove('exercises', whole.id)) && await remove('pieces', id)) onClose() }}>Delete piece</ConfirmButton>}
   </form></Dialog>
 }

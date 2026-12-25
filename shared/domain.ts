@@ -88,6 +88,10 @@ export function replay(base: Schedule, logs: Assessed[]): Schedule {
 
 export const isRestDay = (date: string, settings: Settings, plan?: DayPlan) => plan?.rest ?? settings.restWeekdays.includes(weekday(date))
 
+/** The item that schedules a piece as a whole. It is an ordinary exercise, recognised by its id. */
+export const wholeId = (pieceId: string) => 'whole_' + pieceId
+export const isWhole = (e: Pick<Exercise, 'id'>) => e.id.startsWith('whole_')
+
 /** What can be planned: not archived, and not part of a piece that is suspended or archived. */
 export function inRotation(exercises: Exercise[], pieces: Piece[]) {
   const away = new Set(pieces.filter(p => p.suspendedOn || p.archived).map(p => p.id))
@@ -186,7 +190,7 @@ export type Block =
 
 /** Pairs that are both new and alike. Gebrian advises leaving about six hours between practising such passages. */
 export function similarNew(items: Exercise[]): [Exercise, Exercise][] {
-  const fresh = items.filter(e => e.mode === 'spaced' && isNew(e))
+  const fresh = items.filter(e => e.mode === 'spaced' && isNew(e) && !isWhole(e))
   return fresh.flatMap((a, i) => fresh.slice(i + 1).filter(b => clash(a, b) === 2).map((b): [Exercise, Exercise] => [a, b]))
 }
 
