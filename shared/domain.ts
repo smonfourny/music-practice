@@ -284,7 +284,7 @@ export const defaultCategories: Category[] = [
  * How to do an exercise. Lines that open with a known label and a colon are read at a glance, so they hold a few words:
  * `Play:`, `Goal:`, `Easier:`, `Harder:`. The other lines are numbered steps, folded away when there is a `Play:`. A metronome pattern in brackets makes its line a stage that the metronome can
  * run, `[Backbeat, 8 bars, +5 BPM]`, and a `Bars:` line below it says what to play in each bar. See src/steps.ts.
- * Changing a text here does not reach copies that people already have. Migrations 0005 and 0009 brought these to them.
+ * Changing a text here does not reach copies that people already have. Migrations 0005, 0009 and 0011 brought these to them.
  */
 const howTo: Record<string, string> = {
   'Chromatic warm-up': `Play: 5 6 7 8 on every string, one finger per fret. Then back, 8 7 6 5.
@@ -322,9 +322,9 @@ Bars: First chord | Second chord
   'Notes on the fretboard': `Play: find the note on the string that is named, and say it aloud.
 Goal: six in a row in time, without counting frets.
 Easier: slow down.
-Harder: speed up, or find each note in two places.
-[Steady click, 60 BPM]: a new note and string in every bar.
-Bars: Random notes
+Harder: add sharps and flats, speed up, or find each note in two places.
+[Steady click]: a new note and string in every bar.
+Bars: Natural notes
 Every string has each note once in the first 12 frets. C is low E 8, A 3, D 10, G 5, B 1, high E 8.
 Landmarks: fret 12 is the open note again. From the low E or A string, the same note is two strings over and two frets up.`,
   'Blues guide tones': `Play: a 12-bar blues in A, using only the third and seventh of each chord.
@@ -332,10 +332,10 @@ Goal: you hear the chords change in your solo, without a backing track.
 Easier: only the note on the G string.
 Harder: arrive half a beat early, or change key.
 A7 is D 5 and G 6. D7 is D 4 and G 5. E7 is D 6 and G 7.
-[Steady click, 12 bars, 80 BPM]: both notes together on beat 1.
+[Steady click, 12 bars]: both notes together on beat 1.
 Bars: A7: D 5, G 6 | A7: D 5, G 6 | A7: D 5, G 6 | A7: D 5, G 6 | D7: D 4, G 5 | D7: D 4, G 5 | A7: D 5, G 6 | A7: D 5, G 6 | E7: D 6, G 7 | D7: D 4, G 5 | A7: D 5, G 6 | A7: D 5, G 6
-[Steady click, 24 bars, 80 BPM]: single notes. Land on one of the two at every chord change.
-[Backbeat, 24 bars, 80 BPM]: improvise, and keep landing on them.`,
+[Steady click, 24 bars]: single notes. Land on one of the two at every chord change.
+[Backbeat, 24 bars]: improvise, and keep landing on them.`,
   'Sixteenth-note rhythm': `Play: four even strums per beat, down up down up. Then leave out every "e".
 Goal: evenly spaced strums, and a hand that never slows down.
 Easier: slow down until you can say the count.
@@ -383,8 +383,8 @@ export const starterExercises = [
   scaleShapesExercise,
   starter('Internal pulse', 'rhythm', 'Internal pulse', 'Keep the beat while the metronome gives fewer clicks. Move: tap, sway or walk.', 4, 70, 'routine'),
   starter('Eighth-note rhythm', 'rhythm', 'Eighth-note rhythms', 'Count aloud and feel the downbeat before playing.', 3, 70),
-  starter('Notes on the fretboard', 'reading', 'Notes on the fretboard', 'Find notes without counting frets.', 4),
-  starter('Blues guide tones', 'improv', 'Targeting guide tones', 'Target thirds and sevenths.', 5),
+  starter('Notes on the fretboard', 'reading', 'Notes on the fretboard', 'Find notes without counting frets.', 4, 30),
+  starter('Blues guide tones', 'improv', 'Targeting guide tones', 'Target thirds and sevenths.', 5, 80),
 ]
 
 /**

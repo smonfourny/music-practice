@@ -305,6 +305,10 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .runner.idle > div:first-child { flex: 1 1 220px; }
 .runner p, .runner h2 { margin: 0; }
 .runner h2 { font-size: 26px; }
+.run-tempo { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.run-tempo .icon { width: 44px; height: 44px; background: #fff; }
+.run-tempo span { min-width: 74px; text-align: center; }
+.run-tempo strong { font-size: 22px; }
 .runner-head { display: flex; justify-content: space-between; gap: 12px; }
 .prompt { display: grid; gap: 4px; background: #fff; border-radius: 10px; padding: 14px; }
 .prompt strong { font: 800 clamp(24px, 5vw, 36px)/1.2 var(--display); }
@@ -437,7 +441,7 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
   .session .session-main:has(.runner-head) > :is(.detail, .eyebrow, p:not(.next-up)) { display: none; }
   .session .session-main:has(.runner-head) h1 { font-size: 22px; }
   .session .runner-head { order: -2; }
-  .session .prompt { order: -1; }
+  .session .prompt, .session .runner-head ~ .actions:has(.run-tempo) { order: -1; }
 }
 @media (max-height: 480px) {
   .top { position: static; }

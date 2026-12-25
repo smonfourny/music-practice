@@ -372,6 +372,17 @@ try {
     await page.keyboard.press('Space'); await page.getByRole('button', { name: 'Run it' }).waitFor()
     assert.equal(await page.evaluate(() => JSON.parse(localStorage['practice-room-metronome']).placement), 'beats')
     await go(page, 'exercises/' + ids['Blues guide tones']); await page.getByRole('button', { name: 'Run it' }).click(); await page.getByText('A7: D 5, G 6').first().waitFor(); await shot(page, 'steps-blues')
+    // The tempo and the notes change during the run, without a new count-in, and are kept.
+    await page.getByRole('button', { name: 'Stop the run' }).click(); await go(page, 'exercises/' + ids['Notes on the fretboard']); await page.getByRole('group', { name: 'Tempo' }).getByText('30 BPM').waitFor(); await shot(page, 'notes-idle')
+    await page.getByRole('button', { name: 'Run it' }).click(); await page.getByText('Count-in').waitFor()
+    const tempo = page.getByRole('group', { name: 'Tempo' }), prompt = page.locator('.prompt strong'), first = await prompt.innerText(); assert(!/[♯♭]/.test(first), first)
+    for (let i = 0; i < 3; i++) await tempo.getByRole('button', { name: 'Faster' }).click()
+    await tempo.getByRole('button', { name: 'Slower' }).click(); await tempo.getByText('34 BPM').waitFor(); assert.equal(await prompt.innerText(), first)
+    await page.getByRole('button', { name: 'Add sharps and flats' }).click(); await page.getByRole('button', { name: 'Natural notes only' }).waitFor(); await shot(page, 'notes-running')
+    const kept = () => page.evaluate(async id => { const e = (await (await fetch('/api/data')).json()).exercises.find(e => e.id === id); return [e.bpm, /Bars: Random notes/.test(e.steps)] }, ids['Notes on the fretboard'])
+    await page.waitForTimeout(900); assert.deepEqual(await kept(), [34, true])
+    await page.reload(); await tempo.getByText('34 BPM').waitFor(); await page.getByRole('button', { name: 'Natural notes only' }).click(); await page.waitForTimeout(900); assert.deepEqual(await kept(), [34, false])
+    await page.getByRole('button', { name: 'Run it' }).click()
     // Editing: a pattern that is added becomes a stage.
     await page.getByRole('button', { name: 'Stop the run' }).click(); await go(page, 'exercises/cc')
     await page.getByRole('button', { name: 'Add steps' }).click(); await page.getByLabel(/^How to practice it/).fill('Change chords with the'); await page.getByText('Let the metronome run it').last().click(); await page.getByLabel('Add a metronome pattern').selectOption('Offbeats'); await shot(page, 'steps-edit')

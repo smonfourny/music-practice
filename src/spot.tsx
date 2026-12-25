@@ -87,5 +87,5 @@ function Drilling({ ids }: { ids: string[] }) {
   const e = spot(ids[at]), after = ids[at + 1]
   return <div className="session"><div className="session-top"><span className="muted">{ids.length > 1 ? `Spot ${at + 1} of ${ids.length}` : ''}</span><button className="subtle flush" onClick={next}>{after ? 'Go to the next spot' : 'Finish'}</button></div>
     <Panel><DrillView name={e.name} drill={drill} onChange={change} onDone={next} doneLabel={after ? 'Next spot' : 'Done'} />
-      <div className="session-tools">{after && <p className="hint center">After this: {spot(after).name}</p>}<ChordStrip refs={e.chords} /><MiniMetronome key={e.id} bpm={e.bpm} /></div></Panel></div>
+      <div className="session-tools">{after && <p className="hint center">After this: {spot(after).name}</p>}<ChordStrip refs={e.chords} /><MiniMetronome key={e.id} exercise={e} /></div></Panel></div>
 }

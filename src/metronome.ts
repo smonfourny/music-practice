@@ -131,7 +131,7 @@ class Engine {
     if (this.out) this.out.gain.value = config.volume
     if (this.next.beat >= config.beats.length) Object.assign(this.next, { beat: 0, sub: 0, bar: this.next.bar + 1 })
     // A new tempo restarts the ladder, so that the number on screen is what sounds.
-    if (change.bpm !== undefined && this.next.bar > 0) this.next.bar = 0
+    if (change.bpm !== undefined && config.stepBpm && this.next.bar > 0) this.next.bar = 0
     // During a run the pattern is the exercise's, so only a change of tempo is kept: it moves the stages that follow too.
     if (this.state.run) { this.shiftRun(change.bpm); return }
     try { localStorage.setItem(STORE, JSON.stringify(config)) } catch { /* Private browsing: the settings last until the page closes. */ }
@@ -194,6 +194,8 @@ class Engine {
   private playing = 0
   private stageConfig = (s: RunStage) => ({ ...applyDrill({ ...this.state.config, subdivision: (this.before ?? this.state.config).subdivision }, s.drill.set), bpm: s.bpm })
   goTo = (index: number) => { const run = this.state.run; if (run) this.startRun(run.stages, Math.max(0, Math.min(run.stages.length - 1, index))) }
+  /** New bar prompts for the run that is going on. The click does not stop for them. */
+  reprompt = (stages: RunStage[]) => { const run = this.state.run; if (run) this.set({ run: { ...run, stages: run.stages.map((s, i) => ({ ...s, prompts: stages[i]?.prompts ?? s.prompts })) } }) }
   holdStage = (hold: boolean) => { const run = this.state.run; if (run) this.set({ run: { ...run, hold } }) }
   /** At the end of a bar: moves on when the stage has lasted long enough. */
   private nextStage() {

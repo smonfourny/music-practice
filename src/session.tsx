@@ -246,7 +246,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
     : s.drill && work ? <Panel><DrillView name={work.name} drill={s.drill} onChange={setDrill} onDone={endDrill} />
       <div className="session-tools"><p className="hint center">{remaining > 0 ? `${clock(remaining)} left for this exercise` : 'The time is up. Finish the drill, then the session goes on.'}</p>
         <div className="actions center"><button className="secondary" onClick={toggle}>{s.since ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}</button><button className="subtle flush" onClick={endDrill}>Stop the drill</button></div>
-        <ChordStrip refs={work.chords} /><LearningChords exercise={work} /><MiniMetronome bpm={work.bpm} /></div></Panel>
+        <ChordStrip refs={work.chords} /><LearningChords exercise={work} /><MiniMetronome exercise={work} /></div></Panel>
     : <Panel>
       <div className={block.kind === 'break' ? 'session-main break-screen' : 'session-main'}>
         {block.kind === 'break' ? <>{doneLine}<div className="eyebrow">{block.long ? 'Break' : 'Short pause'}</div><h1>{block.long ? 'Put the guitar down' : 'Let go for a moment'}</h1>
@@ -270,7 +270,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
         <LearningChords key={work.id} exercise={work} />
         <div className="drill"><div><strong>Drill a hard spot</strong><p>Count the tries until it is right, then lock it in with correct ones in a row.</p></div><button className="secondary small" onClick={() => { if (run) metronome.stop(); setDrill(newDrill) }}>Start drill</button></div>
         <Microbreaks key={s.index} />
-        <MiniMetronome bpm={work.bpm} />
+        <MiniMetronome exercise={work} />
         <button className="subtle flush" onClick={() => drop(work.id)}>Leave this exercise out</button>
       </div>}
     </Panel>}

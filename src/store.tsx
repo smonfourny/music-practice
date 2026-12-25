@@ -80,6 +80,9 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
     return () => clearTimeout(t)
   }, [toast])
 
+  /** Changes to exercises that wait a moment, so that a row of quick ones is saved once. */
+  const waiting = useRef(new Map<string, { change: Partial<ExerciseInput>; timer: ReturnType<typeof setTimeout> }>())
+
   const actions = useMemo(() => {
     const mergeExercises = (d: Data, changed: Exercise[]) => ({ ...d, exercises: changed.reduce(upsert, d.exercises) })
     const day = (date: string): DayPlan => latest.current.days.find(p => p.date === date) ?? { date, order: [], added: [], skipped: [] }
@@ -105,6 +108,19 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
         setData(d => mergeExercises(d, [saved]))
         return saved
       }),
+      /** Shows a small change at once and saves it shortly after, for a button that is pressed again and again. */
+      tweakExercise: (id: string, change: Pick<Partial<ExerciseInput>, 'bpm' | 'steps'>) => {
+        const show = (d: Data): Data => ({ ...d, exercises: d.exercises.map(e => (e.id === id ? { ...e, ...change } as Exercise : e)) })
+        changes.current++
+        latest.current = show(latest.current); setData(show)
+        const before = waiting.current.get(id), all = { ...before?.change, ...change }
+        clearTimeout(before?.timer)
+        waiting.current.set(id, { change: all, timer: setTimeout(() => {
+          waiting.current.delete(id)
+          const e = latest.current.exercises.find(x => x.id === id)
+          if (e) void run(() => api('PUT', `/exercises/${id}`, { ...exerciseInput(e), ...all }))
+        }, 500) })
+      },
       reschedule: (id: string, due: string, step?: number) => run(async () => {
         const saved = await api<Exercise>('POST', `/exercises/${id}/schedule`, { due, step })
         setData(d => mergeExercises(d, [saved]))

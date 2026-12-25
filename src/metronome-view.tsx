@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Minus, Play, Plus, Square } from 'lucide-react'
-import { accents, applyDrill, drillOf, drills, MAX_BPM, metronome, MIN_BPM, tapError, tapStats, tapTempo, useMetronome, type Accent, type MetronomeConfig, type Placement } from './metronome'
-import { barsAreOpen, isBars, isPlay, parseSteps, stageLines, stagesOf, type Line, unbroken } from './steps'
+import { accents, applyDrill, clampBpm, drillOf, drills, MAX_BPM, metronome, MIN_BPM, tapError, tapStats, tapTempo, useMetronome, type Accent, type MetronomeConfig, type Placement } from './metronome'
+import { askNotes, barsAreOpen, isBars, isPlay, notesAsked, parseSteps, stageLines, stagesOf, type Line, unbroken } from './steps'
 import { scaleKey, scaleLetter } from './scale-keys'
+import { useStore } from './store'
 import { PageHead, Panel, useAwake, useKeys } from './ui'
 
 const accentName: Record<Accent, string> = { accent: 'accented', normal: 'normal', quiet: 'quiet', mute: 'muted' }
@@ -44,18 +45,50 @@ export function Steps({ exercise: e }: { exercise: { steps: string; bpm?: number
   return <div className="steps">{lines.some(isPlay) ? <>{table}{numbered && <details><summary>Details</summary>{numbered}</details>}</> : <>{numbered}{table}</>}</div>
 }
 
+type Tempo = { id: string; steps: string; bpm?: number; scale?: string }
+/** The tempo of an exercise. A change is heard at once and kept for next time, unless the steps name a tempo of their own. */
+function useTempo(e?: Tempo) {
+  const m = useMetronome(), { tweakExercise } = useStore(), named = e && stageLines(parseSteps(e.steps))[0]?.parts.find(p => p.tag)?.tag?.bpm
+  const kept = e?.bpm ?? m.config.bpm
+  const step = (n: number) => {
+    if (!e || named) return metronome.configure({ bpm: m.config.bpm + n })
+    const bpm = clampBpm(kept + n)
+    // A stage may be faster than the exercise itself, so it moves by the same amount.
+    metronome.configure({ bpm: m.running ? m.config.bpm + bpm - kept : bpm })
+    tweakExercise(e.id, { bpm })
+  }
+  return { bpm: m.running ? m.config.bpm : named || kept, step, adjustable: m.running || !named }
+}
+const RunTempo = ({ exercise }: { exercise: Tempo }) => {
+  const { bpm, step, adjustable } = useTempo(exercise)
+  return <div className="run-tempo" role="group" aria-label="Tempo">{adjustable && <button className="icon ring" aria-label="Slower" onClick={() => step(-2)}><Minus size={20} /></button>}
+    <span><strong>{bpm}</strong> BPM</span>{adjustable && <button className="icon ring" aria-label="Faster" onClick={() => step(2)}><Plus size={20} /></button>}</div>
+}
+/** Natural notes come first. Sharps and flats join when the player says so, also in the middle of a run. */
+function NoteChoice({ exercise: e }: { exercise: Tempo }) {
+  const { tweakExercise } = useStore(), asked = notesAsked(e.steps)
+  if (!asked) return null
+  const change = () => {
+    const steps = askNotes(e.steps, asked === 'natural' ? 'all' : 'natural')
+    metronome.reprompt(stagesOf(steps, { bpm: e.bpm ?? metronome.state.config.bpm, bars: savedBars(), scale: e.scale }))
+    tweakExercise(e.id, { steps })
+  }
+  return <button className="secondary small note-choice" onClick={change}>{asked === 'natural' ? <><Plus size={15} /> Add sharps and flats</> : 'Natural notes only'}</button>
+}
+
 /** Runs the exercise: what to do now, bar by bar, and what comes next. `keys` lets the arrow keys or a pedal change stage. */
-export function Runner({ exercise: e, keys }: { exercise: { steps: string; bpm?: number; scale?: string }; keys?: boolean }) {
+export function Runner({ exercise: e, keys }: { exercise: Tempo; keys?: boolean }) {
   const m = useMetronome(), run = m.run, [bars, setBars] = useState(savedBars)
   const names = stageLines(parseSteps(e.steps)).map(l => l.parts.find(p => p.tag)!.text)
   if (!names.length) return null
   if (!run) return <div className="runner idle"><div><strong>Click</strong><p>{names.filter((n, i) => n !== names[i - 1]).join(', ')}</p></div>
-    <div className="actions">{barsAreOpen(e.steps) && <label className="inline">Each for<select aria-label="Bars in each stage" value={bars} onChange={x => { const n = Number(x.target.value); setBars(n); try { localStorage.setItem(BARS, String(n)) } catch { /* Not remembered next time. */ } }}>{[4, 8, 16, 32].map(n => <option key={n} value={n}>{n} bars</option>)}</select></label>}
+    <div className="actions"><RunTempo exercise={e} /><NoteChoice exercise={e} />{barsAreOpen(e.steps) && <label className="inline">Each for<select aria-label="Bars in each stage" value={bars} onChange={x => { const n = Number(x.target.value); setBars(n); try { localStorage.setItem(BARS, String(n)) } catch { /* Not remembered next time. */ } }}>{[4, 8, 16, 32].map(n => <option key={n} value={n}>{n} bars</option>)}</select></label>}
       <button className="primary" onClick={() => runExercise(e)}><Play size={16} /> Run it</button></div></div>
   const { stages, index, hold } = run, stage = stages[index], next = stages[index + 1], bar = Math.max(0, m.bar), prompts = stage.prompts
-  return <div className="runner"><div className="runner-head"><span className="eyebrow">Stage {index + 1} of {stages.length}</span><span className="muted">{m.bar < 0 ? 'Count-in' : next && !hold ? `Bar ${Math.min(bar + 1, stage.bars)} of ${stage.bars}` : `Bar ${bar + 1}`} · {m.running ? m.bpm : stage.bpm} BPM</span></div>
+  return <div className="runner"><div className="runner-head"><span className="eyebrow">Stage {index + 1} of {stages.length}</span><span className="muted">{m.bar < 0 ? 'Count-in' : next && !hold ? `Bar ${Math.min(bar + 1, stage.bars)} of ${stage.bars}` : `Bar ${bar + 1}`}</span></div>
     <h2 aria-live="polite">{stage.drill.name}</h2><p>{stage.text}</p>
     {prompts.length > 0 && <div className="prompt"><strong>{unbroken(prompts[bar % prompts.length])}</strong>{prompts.length > 1 && <span className="muted">Next bar: {unbroken(prompts[(bar + (m.bar < 0 ? 0 : 1)) % prompts.length])}</span>}</div>}
+    <div className="actions center"><RunTempo exercise={e} /><NoteChoice exercise={e} /></div>
     <p className="hint">{!next ? 'This is the last stage. It goes on until you stop.' : hold ? 'It stays on this stage until you let it go on.' : `Then: ${next.drill.name}${next.bpm !== stage.bpm ? ` at ${next.bpm} BPM` : ''}.`}</p>
     <div className="actions center"><button className="secondary" onClick={() => metronome.goTo(index - 1)} disabled={!index}>Back a stage</button><button className="secondary" onClick={() => metronome.goTo(index)}>Repeat</button>
       {next && <button className="secondary" aria-pressed={hold} onClick={() => metronome.holdStage(!hold)}>{hold ? 'Go on by itself' : 'Stay here'}</button>}{next && <button className="secondary" onClick={() => metronome.goTo(index + 1)}>Next stage</button>}
@@ -83,12 +116,12 @@ function RunKeys() {
 }
 
 /** The small one that sits inside a guided session. It shares its settings with the full page. */
-export function MiniMetronome({ bpm }: { bpm?: number }) {
-  const m = useMetronome(), drill = drillOf(m.config)
-  useEffect(() => { if (bpm && !metronome.state.run) metronome.configure({ bpm }) }, [bpm])
+export function MiniMetronome({ exercise }: { exercise?: Tempo }) {
+  const m = useMetronome(), drill = drillOf(m.config), { step } = useTempo(exercise), bpm = exercise?.bpm, running = !!m.run
+  useEffect(() => { if (bpm && !running && metronome.state.config.bpm !== bpm) metronome.configure({ bpm }) }, [bpm, running])
   return <div className="drill"><div><strong>Metronome</strong><p>{m.running ? `${m.bpm} BPM${m.silent ? ', silent beat' : ''}` : `${m.config.bpm} BPM`}{drill && drill !== drills[0] && ` · ${drill.name}`}</p></div><div className="actions">
-    <button className="icon ring" aria-label="Slower by 2" onClick={() => metronome.configure({ bpm: m.config.bpm - 2 })}><Minus size={16} /></button>
-    <button className="icon ring" aria-label="Faster by 2" onClick={() => metronome.configure({ bpm: m.config.bpm + 2 })}><Plus size={16} /></button>
+    <button className="icon ring" aria-label="Slower by 2" onClick={() => step(-2)}><Minus size={16} /></button>
+    <button className="icon ring" aria-label="Faster by 2" onClick={() => step(2)}><Plus size={16} /></button>
     <button className="secondary small" onClick={metronome.toggle}>{m.running ? 'Stop' : 'Start'}</button></div></div>
 }
 

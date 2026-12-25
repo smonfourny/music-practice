@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { allVoicings, barresMutedString, chordLabel, describe as describeChord, harmonyProblems, identify, isKind, midi, nextChord, NOTES, OPEN_STRINGS, playabilityProblems, qualities, ROOTLESS, searchChords, withoutRoot } from '../shared/chords'
 import { jazzShapes } from '../scripts/jazz-shapes'
 import { readyMade, wholePieceSteps } from '../shared/domain'
-import { barsAreOpen, parseSteps, randomNotes, stagesOf } from '../src/steps'
+import { askNotes, barsAreOpen, notesAsked, parseSteps, randomNotes, stagesOf } from '../src/steps'
 import { applyDrill, bpmAt, clickAt, defaultConfig, drillOf, drills, tapError, tapStats, tapTempo, type MetronomeConfig } from '../src/metronome'
 
 const library: Record<string, Record<string, [string, string][]>> = JSON.parse(readFileSync('public/chords.json', 'utf8'))
@@ -137,7 +137,7 @@ describe('exercise steps', () => {
     expect(run('Internal pulse').map(s => [s.drill.name, s.bars, s.bpm])).toEqual([['Steady click', 16, 70], ['Backbeat', 16, 70], ['Downbeat only', 16, 70], ['Every other downbeat', 16, 70]])
     expect(run('Chromatic warm-up', 60).map(s => [s.bars, s.bpm, s.prompts.length])).toEqual([[12, 60, 12], [12, 64, 12], [12, 68, 12]])
     expect(run('Eighth-note rhythm').map(s => [s.drill.name, s.bars, s.prompts.length])).toEqual([['Steady click', 2, 0], ['Steady click', 8, 0], ['Steady click', 8, 1], ['Steady click', 16, 2], ['Backbeat', 16, 2]])
-    expect(run('Blues guide tones').map(s => [s.bars, s.bpm])).toEqual([[12, 80], [24, 80], [24, 80]])
+    expect(run('Blues guide tones', 80).map(s => [s.bars, s.bpm])).toEqual([[12, 80], [24, 80], [24, 80]])
     expect([barsAreOpen(steps('Internal pulse')), barsAreOpen(steps('Scale shapes'))]).toEqual([true, false])
     expect(stagesOf(wholePieceSteps, { bpm: 80 })).toEqual([])
   })
@@ -167,6 +167,13 @@ describe('exercise steps', () => {
     const notes = randomNotes()
     expect([notes.length, new Set(notes).size]).toEqual([72, 72])
     expect(new Set(notes.slice(0, 6).map(n => n.split(' on ')[0])).size).toBe(1)
+  })
+  it('starts with natural notes, and adds sharps and flats when asked', () => {
+    const e = readyMade.find(e => e.name === 'Notes on the fretboard')!, prompts = (steps: string) => stagesOf(steps, { bpm: e.bpm! })[0].prompts
+    expect([e.bpm, notesAsked(e.steps), prompts(e.steps).length, prompts(e.steps).some(p => /[♯♭]/.test(p))]).toEqual([30, 'natural', 42, false])
+    const all = askNotes(e.steps, 'all')
+    expect([notesAsked(all), prompts(all).length, askNotes(all, 'natural') === e.steps]).toEqual(['all', 72, true])
+    expect(notesAsked(steps('Internal pulse'))).toBeUndefined()
   })
   it('recognises the drill that is set', () => {
     for (const d of drills) expect(drillOf(applyDrill(defaultConfig, d.set))?.name).toBe(d.name)
