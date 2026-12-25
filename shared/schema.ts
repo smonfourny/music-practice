@@ -41,6 +41,12 @@ export const settingsSchema = z.object({
   microbreakSeconds: z.number().int().min(0).max(120), breakEveryMinutes: z.number().int().min(10).max(90), breakMinutes: z.number().int().min(1).max(30),
   focusCategory: z.union([idSchema, z.literal('')]).default(''),
 })
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Not a time of day').optional()
+export const weekSchema = z.coerce.number().int().min(0).max(5000)
+export const lessonSchema = z.object({ date: dateSchema, time, weeks: z.number().int().min(1).max(5000).optional() })
+export const lessonDaySchema = z.object({ movedTo: dateSchema.optional(), time, cancelled: z.boolean().default(false), questions: long, covered: long })
+/** The usual day or time changes from week `from` on. Those weeks become a lesson of their own, with the id `newId`. */
+export const lessonChangeSchema = z.object({ from: weekSchema.min(1), newId: idSchema, date: dateSchema, time })
 export const customChordSchema = z.object({
   name: text(60).min(1), frets: z.array(z.number().int().min(-1).max(24)).length(6), fingers: z.array(z.number().int().min(0).max(4)).length(6),
 }).refine(c => c.frets.some(f => f >= 0), 'Play at least one string')

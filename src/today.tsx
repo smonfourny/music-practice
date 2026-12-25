@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Moon, Play
 import { agenda, DEFAULT_MINUTES, inRotation, interleave, isWhole, phase, plusDays, ratings, isRestDay, nextPracticeDay, similarNew, starterExercises, type Exercise, type Rating } from '../shared/domain'
 import { AddDialog, type AddView } from './add'
 import { LogDialog } from './forms'
+import { LessonCard } from './lessons'
 import { drillOfTheDay, drills } from './metronome'
 import { loadSession } from './session'
 import { go, logInput, newId, useStore, useToday } from './store'
@@ -54,6 +55,7 @@ export function Today() {
           setBusy(null)
         }}>Use the starter set</button></div>
     </div></Panel>
+    <LessonCard />
     {dialogs}
   </>
 
@@ -67,6 +69,7 @@ export function Today() {
       <div className="metric"><span className="metric-label"><Clock3 size={17} /> Left today</span><strong>{minutes}<small> min</small></strong><span className="muted">{minutes > 75 ? 'Over an hour: split it, with a long rest between.' : plural(left.length, 'exercise')}</span></div>
       <div className="metric"><span className="metric-label"><Moon size={17} /> Resting</span><strong>{resting.length}</strong><span className="muted">On planned days off</span></div>
     </div>
+    <LessonCard />
     <Panel title="Today's practice" sub={plan?.order.length ? 'Your order' : 'Suggested order, alternating contrasting material'} side={plan?.order.length ?
       <button className="subtle flush" onClick={() => void planDay(today, { order: [] })}>Use suggested order</button> : left.length > 2 ?
       <button className="subtle flush" onClick={() => void planDay(today, { order: interleave([...items].sort(() => Math.random() - 0.5)).map(e => e.id) })}>Shuffle</button> : undefined}>

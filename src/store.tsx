@@ -1,11 +1,12 @@
 // The signed-in user's data: loaded from the Worker, changed through it, and refreshed when the tab comes back.
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { localDate, type Category, type ChordStatus, type CustomChord, type DayPlan, type Exercise, type Log, type Piece, type Settings } from '../shared/domain'
+import type { Lesson, LessonDay } from '../shared/lessons'
 import type { ExerciseInput, LogInput } from '../shared/schema'
 
 export type Data = {
   user: { email: string; name: string }; settings: Settings
-  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; chordStatus: Record<string, ChordStatus>; logs: Log[]
+  categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; chordStatus: Record<string, ChordStatus>; lessons: Lesson[]; logs: Log[]
 }
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
 
@@ -79,6 +80,11 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
   const actions = useMemo(() => {
     const mergeExercises = (d: Data, changed: Exercise[]) => ({ ...d, exercises: changed.reduce(upsert, d.exercises) })
     const day = (date: string): DayPlan => latest.current.days.find(p => p.date === date) ?? { date, order: [], added: [], skipped: [] }
+    const lessonChange = (method: string, path: string, body?: object) => run(async () => {
+      const { lessons } = await api<{ lessons: Lesson[] }>(method, '/lessons/' + path, body)
+      setData(d => ({ ...d, lessons }))
+      return true
+    })
     return {
       say: (text: string) => setToast({ text }), dismiss: () => setToast(null), refresh,
       save: (kind: Kind, id: string, value: object) => run(async () => {
@@ -122,6 +128,11 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
           try { await api('PUT', '/days/' + date, { rest: plan.rest, order: plan.order, added: plan.added, skipped: plan.skipped }) } catch (e) { put(before); throw e }
         })
       },
+      saveLesson: (id: string, value: Omit<Lesson, 'id' | 'days'>) => lessonChange('PUT', id, value),
+      saveLessonDay: (id: string, { n, ...value }: LessonDay) => lessonChange('PUT', `${id}/days/${n}`, value),
+      /** Gives the lesson another usual day or time from week `from` on. */
+      changeLesson: (id: string, value: { from: number; newId: string; date: string; time?: string }) => lessonChange('POST', id + '/change', value),
+      removeLesson: (id: string, from = 0) => lessonChange('DELETE', `${id}?from=${from}`),
       saveSettings: (settings: Settings) => run(async () => { await api('PUT', '/settings', settings); setData(d => ({ ...d, settings })); return true }),
       favorite: (chord: string, favorite: boolean) => {
         const set = (on: boolean) => setData(d => ({ ...d, favorites: on ? [...new Set([...d.favorites, chord])] : d.favorites.filter(x => x !== chord) }))

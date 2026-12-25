@@ -203,6 +203,11 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .dots { display: flex; min-height: 9px; }
 .dots .dot { margin-right: 3px; }
 
+.day .lesson { display: flex; align-items: center; gap: 3px; color: #7a4a12; }
+.lesson-row > svg { color: #7a4a12; flex-shrink: 0; }
+.journal { white-space: pre-line; }
+.lesson-foot { justify-content: space-between; margin-top: 8px; }
+
 /* Charts */
 .chart { margin: 0; padding: 12px 20px 16px; }
 .chart svg { width: 100%; display: block; touch-action: pan-y; }

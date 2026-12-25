@@ -10,6 +10,7 @@
 - Free-text ad hoc logs never require creation of a library item. Historical dates, category, duration, working BPM, notes; opt-in schedule effects.
 - Today: all due exercises, optional guided interleaved blocks, breaks, quick completion, manual reordering, pause/resume. Intentional rest is not missed practice.
 - Calendar: historical and upcoming, category filters, drill into dates; progress per exercise with actual and target tempo.
+- Lessons: write down when they are, once or weekly; move or cancel one, or change all later ones; questions beforehand and what was covered afterwards. They show on Today and the calendar, and do not change the practice plan.
 - Metronome: browser-side audio, accent, subdivision, tap tempo, sparse/random clicks, count-in and timing; no server requests per click.
 - Chords: licensed static data (tombatossals/chords-db, MIT, verified), render own diagrams, voicings/favorites/custom voicings/links to exercises. Every voicing is checked for right notes and playability.
 - Online-only account synchronization.

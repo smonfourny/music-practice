@@ -373,6 +373,26 @@ try {
     const found = (await all()).filter(e => /^(Chord changes|Triplet|Travis|Etude: coda)/.test(e.name)), today = await page.evaluate(() => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-') })
     assert.deepEqual(found.map(e => e.schedule.due), [today, today, today, today]); assert.equal(found.find(e => e.name === 'Etude: coda').pieceId, 'etude')
   })
+  await step('a weekly lesson can be written down, moved, cancelled and prepared', async () => {
+    const at = n => page.evaluate(n => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-') }, n)
+    const dialog = page.getByRole('dialog'), lesson = page.locator('.lesson-row'), day = async n => { await go(page, 'calendar/' + await at(n)); await page.waitForTimeout(150) }
+    await go(page, 'today'); await page.getByRole('button', { name: 'Add your next lesson' }).click()
+    await dialog.getByLabel('Date').fill(await at(1)); await dialog.getByLabel('Time').fill('17:30'); await dialog.getByLabel('Repeat every week').check(); await shot(page, 'lesson-add')
+    await dialog.getByRole('button', { name: 'Add lesson' }).click(); await page.getByRole('button', { name: /^Tomorrow, .*5:30/ }).waitFor()
+    await page.getByRole('button', { name: 'Add a question' }).click(); await dialog.getByLabel('Questions for your teacher').fill('How do I mute the low E?'); await dialog.getByRole('button', { name: 'Save' }).click()
+    await lesson.getByText('How do I mute the low E?').waitFor(); await shot(page, 'lesson-today')
+    // Next week's is a day later, the one after that is cancelled, and from the week after the usual time changes.
+    await day(8); await lesson.getByRole('button').click(); await dialog.getByLabel('Date').fill(await at(9)); await dialog.getByLabel('Only this lesson').waitFor(); await shot(page, 'lesson-move')
+    await dialog.getByRole('button', { name: 'Save' }).click(); await dialog.waitFor({ state: 'detached' }); assert.equal(await lesson.count(), 0)
+    await day(9); await lesson.getByText(/5:30/).waitFor()
+    await day(15); await lesson.getByRole('button').click(); await dialog.getByRole('button', { name: 'Cancel this lesson' }).click(); await lesson.getByText('Cancelled').waitFor()
+    await day(22); await lesson.getByRole('button').click(); await dialog.getByLabel('Time').fill('18:00'); await dialog.getByLabel('This and all later lessons').check(); await dialog.getByRole('button', { name: 'Save' }).click()
+    await lesson.getByText(/6:00/).waitFor(); await day(29); await lesson.getByText(/6:00/).waitFor(); await shot(page, 'lesson-calendar'); await day(9); await lesson.getByText(/5:30/).waitFor()
+    // A past one asks what was covered until something is written.
+    await day(-2); await page.getByRole('button', { name: 'Lesson', exact: true }).click(); await dialog.getByRole('button', { name: 'Add lesson' }).click(); await dialog.waitFor({ state: 'detached' })
+    await go(page, 'today'); await page.getByRole('button', { name: 'Write what you covered' }).click(); await dialog.getByLabel('What you covered').fill('Shell voicings'); await dialog.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Write what you covered' }).waitFor({ state: 'detached' }); await day(-2); await lesson.getByText('Shell voicings').waitFor()
+  })
   await step('losing the connection keeps the form open and says so', async () => {
     await go(page, 'today'); await page.context().setOffline(true)
     await page.getByRole('button', { name: 'Log practice' }).click()

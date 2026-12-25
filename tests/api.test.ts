@@ -3,6 +3,7 @@ import { starterExercises, wholePieceSteps } from '../shared/domain'
 import { readdirSync, readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getPlatformProxy } from 'wrangler'
+import { lessonsBetween, type Lesson } from '../shared/lessons'
 import type { ExerciseInput, LogInput } from '../shared/schema'
 import { createSession, upsertUser } from '../worker/auth'
 import app from '../worker/index'
@@ -76,6 +77,40 @@ describe('chords', () => {
     const { chordStatus } = (await u.call('GET', '/data')).body
     expect(Object.entries(chordStatus)).toEqual([['z', 'learned'], ['a', 'learning']])
     expect((await set('a', 'mastered')).status).toBe(400)
+  })
+})
+
+describe('lessons', () => {
+  const lessons = async (u: Client) => (await u('GET', '/data')).body.lessons as Lesson[]
+  const dates = async (u: Client) => lessonsBetween(await lessons(u), '2026-01-01', '2026-02-10').map(l => [l.date, l.time, l.questions])
+  it('changes the usual time from one week on, and takes the later notes along', async () => {
+    await a('PUT', '/lessons/l1', { date: '2026-01-05', time: '17:00' })
+    await a('PUT', '/lessons/l1/days/0', { questions: 'first' })
+    await a('PUT', '/lessons/l1/days/2', { questions: 'third', movedTo: '2026-01-20', time: '09:00' })
+    await a('PUT', '/lessons/l1/days/3', { questions: 'fourth', movedTo: '2026-01-29' })
+    const change = { from: 2, newId: 'l2', date: '2026-01-21', time: '18:30' }
+    for (let i = 0; i < 2; i++) {
+      expect((await a('POST', '/lessons/l1/change', change)).status).toBe(200)
+      expect(await dates(a)).toEqual([['2026-01-05', '17:00', 'first'], ['2026-01-12', '17:00', ''], ['2026-01-21', '18:30', 'third'], ['2026-01-29', undefined, 'fourth'], ['2026-02-04', '18:30', '']])
+    }
+  })
+  it('ends weekly lessons without losing the earlier ones, and deletes one with its notes', async () => {
+    await a('PUT', '/lessons/l1', { date: '2026-01-05' })
+    for (const n of [0, 1]) await a('PUT', '/lessons/l1/days/' + n, { covered: 'week ' + n })
+    await a('DELETE', '/lessons/l1?from=1')
+    expect(await lessons(a)).toEqual([{ id: 'l1', date: '2026-01-05', weeks: 1, days: [{ n: 0, cancelled: false, questions: '', covered: 'week 0' }] }])
+    expect((await a('DELETE', '/lessons/l1')).body.lessons).toEqual([])
+    expect((await a('DELETE', '/lessons/l1')).status).toBe(404)
+  })
+  it('refuses times and weeks that do not exist, and lessons that are not yours', async () => {
+    expect((await a('PUT', '/lessons/l1', { date: '2026-01-05', time: '25:00' })).status).toBe(400)
+    await a('PUT', '/lessons/l1', { date: '2026-01-05' })
+    expect((await a('PUT', '/lessons/l1/days/-1', {})).status).toBe(400)
+    const before = await lessons(a)
+    expect((await b('PUT', '/lessons/l1/days/0', { questions: 'x' })).status).toBe(422)
+    expect((await b('POST', '/lessons/l1/change', { from: 1, newId: 'l2', date: '2026-01-06' })).status).toBe(404)
+    expect((await b('DELETE', '/lessons/l1')).status).toBe(404)
+    expect(await lessons(b)).toEqual([]); expect(await lessons(a)).toEqual(before)
   })
 })
 

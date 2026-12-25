@@ -2,7 +2,8 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { defaultSettings, localDate, replay, type Category, type CustomChord, type DayPlan, type Exercise, type Log, type Piece, type Rating, type Schedule } from '../shared/domain'
-import { categorySchema, chordRef, customChordSchema, dateSchema, daySchema, exerciseSchema, idSchema, logSchema, pieceSchema, scheduleSchema, settingsSchema } from '../shared/schema'
+import { categorySchema, chordRef, customChordSchema, dateSchema, daySchema, exerciseSchema, idSchema, lessonChangeSchema, lessonDaySchema, lessonSchema, logSchema, pieceSchema, scheduleSchema, settingsSchema, weekSchema } from '../shared/schema'
+import type { Lesson } from '../shared/lessons'
 import { auth, currentUser, requireUser, sameOrigin, type AppEnv, type User } from './auth'
 
 type Row = Record<string, string | number | null>
@@ -23,6 +24,10 @@ const toLog = (r: Row): Log => ({
 })
 const toChord = (r: Row): CustomChord => ({ id: String(r.id), name: String(r.name), frets: json(r.frets), fingers: json(r.fingers) })
 const toDay = (r: Row): DayPlan => ({ ...json<Omit<DayPlan, 'date'>>(r.body), date: String(r.date) })
+const toLessons = (lessons: Row[], days: Row[]): Lesson[] => lessons.map(l => ({
+  id: String(l.id), date: String(l.date), time: opt(l.time), weeks: opt(l.weeks),
+  days: days.filter(d => d.lesson_id === l.id).map(d => ({ n: Number(d.n), movedTo: opt(d.moved_to), time: opt(d.time), cancelled: !!d.cancelled, questions: String(d.questions), covered: String(d.covered) })),
+}))
 const settingsOf = (user: User) => ({ ...defaultSettings, ...JSON.parse(user.settings) })
 
 const rows = async (db: D1Database, sql: string, ...args: unknown[]) => (await db.prepare(sql).bind(...args).all<Row>()).results
@@ -31,6 +36,12 @@ class NotFound extends Error {}
 class BadInput extends Error {}
 async function body<T extends z.ZodType>(req: { json(): Promise<unknown> }, schema: T): Promise<z.output<T>> {
   return schema.parse(await req.json().catch(() => { throw new BadInput('The request is not valid JSON') }))
+}
+
+/** All of someone's lessons. Every change to one answers with this, because a change can touch two of them. */
+async function lessonsOf(db: D1Database, userId: string) {
+  const [lessons, days] = await db.batch<Row>(['lessons', 'lesson_days'].map(t => db.prepare(`SELECT * FROM ${t} WHERE user_id = ?`).bind(userId)))
+  return { lessons: toLessons(lessons.results, days.results) }
 }
 
 /** Rebuilds an exercise's schedule from its practice history and returns the exercise. */
@@ -51,10 +62,11 @@ const data = new Hono<AppEnv>()
   .get('/data', async c => {
     const db = c.env.DB, user = c.get('user')
     const of = (table: string) => db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).bind(user.id)
-    const [categories, pieces, exercises, days, chords, favorites, statuses] = await db.batch<Row>([
+    const [categories, pieces, exercises, days, chords, favorites, statuses, lessons, lessonDays] = await db.batch<Row>([
       of('categories'), of('pieces'), of('exercises'),
       db.prepare('SELECT * FROM day_plans WHERE user_id = ? AND date >= ?').bind(user.id, localDate(new Date(Date.now() - 400 * 86_400_000))),
       of('custom_chords'), of('favorite_chords'), db.prepare('SELECT chord, status FROM chord_status WHERE user_id = ? ORDER BY added_at, chord').bind(user.id),
+      of('lessons'), of('lesson_days'),
     ])
     return c.json({
       user: { email: user.email, name: user.name }, settings: settingsOf(user),
@@ -62,6 +74,7 @@ const data = new Hono<AppEnv>()
       pieces: pieces.results.map(toPiece), exercises: exercises.results.map(toExercise), days: days.results.map(toDay),
       customChords: chords.results.map(toChord), favorites: favorites.results.map(r => String(r.chord)),
       chordStatus: Object.fromEntries(statuses.results.map(r => [r.chord, r.status])),
+      lessons: toLessons(lessons.results, lessonDays.results),
     })
   })
   .get('/logs', async c => {
@@ -148,6 +161,48 @@ const data = new Hono<AppEnv>()
     await c.env.DB.prepare('INSERT INTO day_plans (user_id, date, body) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET body = excluded.body').bind(c.get('user').id, date, JSON.stringify(v)).run()
     return c.json({ date, ...v })
   })
+
+  .put('/lessons/:id', async c => {
+    const db = c.env.DB, user = c.get('user').id, id = idSchema.parse(c.req.param('id')), v = await body(c.req, lessonSchema)
+    await db.batch([
+      db.prepare('INSERT INTO lessons (user_id, id, date, time, weeks) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET date = excluded.date, time = excluded.time, weeks = excluded.weeks')
+        .bind(user, id, v.date, v.time ?? null, v.weeks ?? null),
+      // The new date is that of the first lesson, so an earlier move of that one no longer applies.
+      db.prepare('UPDATE lesson_days SET moved_to = NULL, time = NULL WHERE user_id = ? AND lesson_id = ? AND n = 0').bind(user, id),
+    ])
+    return c.json(await lessonsOf(db, user))
+  })
+  .put('/lessons/:id/days/:n', async c => {
+    const db = c.env.DB, user = c.get('user').id, v = await body(c.req, lessonDaySchema)
+    await db.prepare(
+      `INSERT INTO lesson_days (user_id, lesson_id, n, moved_to, time, cancelled, questions, covered) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT DO UPDATE SET moved_to = excluded.moved_to, time = excluded.time, cancelled = excluded.cancelled, questions = excluded.questions, covered = excluded.covered`,
+    ).bind(user, idSchema.parse(c.req.param('id')), weekSchema.parse(c.req.param('n')), v.movedTo ?? null, v.time ?? null, +v.cancelled, v.questions, v.covered).run()
+    return c.json(await lessonsOf(db, user))
+  })
+  .post('/lessons/:id/change', async c => {
+    const db = c.env.DB, user = c.get('user').id, id = idSchema.parse(c.req.param('id')), v = await body(c.req, lessonChangeSchema)
+    // Safe to repeat, in case the answer to the first try got lost.
+    const [added] = await db.batch([
+      db.prepare(`INSERT INTO lessons (user_id, id, date, time, weeks) SELECT user_id, ?1, ?2, ?3, weeks - ?4 FROM lessons WHERE user_id = ?5 AND id = ?6
+        ON CONFLICT DO UPDATE SET date = excluded.date, time = excluded.time`).bind(v.newId, v.date, v.time ?? null, v.from, user, id),
+      db.prepare('UPDATE lessons SET weeks = ? WHERE user_id = ? AND id = ?').bind(v.from, user, id),
+      db.prepare(`UPDATE OR REPLACE lesson_days SET lesson_id = ?1, n = n - ?2, moved_to = CASE WHEN n = ?2 THEN NULL ELSE moved_to END, time = CASE WHEN n = ?2 THEN NULL ELSE time END
+        WHERE user_id = ?3 AND lesson_id = ?4 AND n >= ?2`).bind(v.newId, v.from, user, id),
+    ])
+    if (!added.meta.changes) throw new NotFound()
+    return c.json(await lessonsOf(db, user))
+  })
+  /** Removes a lesson, or with `from` only that week and the later ones. */
+  .delete('/lessons/:id', async c => {
+    const db = c.env.DB, user = c.get('user').id, id = c.req.param('id'), from = weekSchema.parse(c.req.query('from') ?? 0)
+    const [changed] = await db.batch(from
+      ? [db.prepare('UPDATE lessons SET weeks = ? WHERE user_id = ? AND id = ?').bind(from, user, id), db.prepare('DELETE FROM lesson_days WHERE user_id = ? AND lesson_id = ? AND n >= ?').bind(user, id, from)]
+      : [db.prepare('DELETE FROM lessons WHERE user_id = ? AND id = ?').bind(user, id)])
+    if (!changed.meta.changes) throw new NotFound()
+    return c.json(await lessonsOf(db, user))
+  })
+
   .put('/settings', async c => {
     const v = await body(c.req, settingsSchema)
     await c.env.DB.prepare('UPDATE users SET settings = ? WHERE id = ?').bind(JSON.stringify(v), c.get('user').id).run()
