@@ -1,13 +1,13 @@
 // Guided and serial practice. The session lives in this browser until it ends; what was practised is saved to the account.
 import { useEffect, useRef, useState } from 'react'
 import { Flag, Pause, Play, Plus, SkipForward, X } from 'lucide-react'
-import { agenda, buildSession, canVary, DEFAULT_MINUTES, drillDone, drillMark, drillNote, hardPart, inRotation, localDate, newDrill, plusDays, ratings, SERIAL_GOAL, serialMark, serialNext, variations, type Block, type Drill, type Rating } from '../shared/domain'
+import { agenda, buildSession, canVary, DEFAULT_MINUTES, drillDone, drillMark, drillNote, hardPart, inRotation, localDate, newDrill, plusDays, ratings, SERIAL_GOAL, serialMark, serialNext, variations, type Block, type Drill, type Exercise, type Rating } from '../shared/domain'
 import { ChordStrip, LearningChords } from './chords'
-import { metronome } from './metronome'
-import { MiniMetronome } from './metronome-view'
+import { applyDrill, metronome, useMetronome } from './metronome'
+import { MiniMetronome, runExercise, runKey, runLetter, Runner, Steps } from './metronome-view'
 import { go, useStore, useToday } from './store'
-import { DrillView, useAwake, useKeys } from './spot'
-import { ConfirmButton, Dot, minutesText, number, PageHead, Panel, plural, RatingPicker, text, useSubmit } from './ui'
+import { DrillView } from './spot'
+import { ConfirmButton, Dot, minutesText, number, PageHead, Panel, plural, RatingPicker, text, useAwake, useKeys, useSubmit } from './ui'
 
 type Session = {
   user: string; started: number; blocks: Block[]; index: number
@@ -81,7 +81,7 @@ function Setup({ start }: { start: (s: Session) => void }) {
     <Panel title="Between exercises"><div className="choices">
       <label className="choice"><input type="radio" name="hold" checked={options.hold} onChange={() => set({ hold: true })} /><span><strong>Wait for me</strong><br />The clock holds while you change sheets, until you press Next.</span></label>
       <label className="choice"><input type="radio" name="hold" checked={!options.hold} onChange={() => set({ hold: false })} /><span><strong>Keep going</strong><br />A short pause, then the next exercise starts by itself.</span></label>
-      <label className="choice"><input type="checkbox" checked={options.click} onChange={e => set({ click: e.target.checked })} /><span><strong>Start the metronome for me</strong><br />With every exercise that has a tempo.</span></label>
+      <label className="choice"><input type="checkbox" checked={options.click} onChange={e => set({ click: e.target.checked })} /><span><strong>Start the metronome for me</strong><br />It plays the tempo, or runs the exercise stage by stage when its steps say how.</span></label>
     </div></Panel>
     <Panel title="Order"><div className="choices">
       <label className="choice"><input type="radio" name="order" checked={options.interleaved} onChange={() => set({ interleaved: true })} /><span><strong>Interleaved</strong><br />Short blocks that rotate. You return to each exercise after contrasting work. It feels harder and tends to last better.</span></label>
@@ -90,6 +90,8 @@ function Setup({ start }: { start: (s: Session) => void }) {
     {!!blocks.length && <Panel title="Plan" sub={`${minutesText(Math.round(seconds / 60))}${options.hold ? ' plus the time you take between' : ' with breaks'}, ${plural(blocks.filter(b => b.kind === 'work').length - 1, 'change')}`}><ol className="plan">{blocks.map((b, i) => <li key={i} className={b.kind === 'break' ? (b.long ? 'long-break' : 'micro') : ''}>
       <span>{b.kind === 'break' ? (b.long ? 'Break' : 'Short pause') : data.exercises.find(e => e.id === b.exerciseId)?.name}{b.kind === 'work' && b.parts > 1 && <small> {b.part} of {b.parts}</small>}</span><span className="muted">{clock(b.seconds)}</span></li>)}</ol></Panel>}</>
 }
+
+const HowTo = ({ exercise: e }: { exercise: Exercise }) => <details className="learning" open><summary>How to practice it</summary><Steps exercise={e} /></details>
 
 /** A drill may run past the end of its block, but a forgotten screen should not log an hour. */
 const DRILL_OVERTIME = 600
@@ -106,13 +108,19 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 250); return () => clearInterval(t) }, [])
   useAwake()
 
-  const click = (b: Block) => {
-    const bpm = b.kind === 'work' ? exercise(b.exerciseId)?.bpm : undefined
-    if (s.click && bpm) { metronome.configure({ bpm }); void metronome.start().catch(() => {}) }
+  const { run } = useMetronome()
+  /** The stage that a pause interrupted, to go on from there. */
+  const paused = useRef<number | null>(null)
+  const click = (b: Block, stage: number | null = null, plain = !!s.drill) => {
+    const e = b.kind === 'work' ? exercise(b.exerciseId) : undefined
+    if (!e || (!s.click && stage === null) || (e.steps && !plain && runExercise(e, stage ?? 0))) return
+    if (s.click && e.bpm) { metronome.configure({ bpm: e.bpm }); void metronome.start().catch(() => {}) }
   }
-  const finish = (state: Session) => { metronome.stop(); update(unsaved(state).length ? { ...state, since: null, waiting: false, reviewing: true } : null); if (!unsaved(state).length) go('today') }
+  /** Stops the click, and takes back a pattern that belonged to this exercise's steps. */
+  const quiet = () => { metronome.stop(); if (work?.steps) metronome.configure(applyDrill(metronome.state.config, {})) }
+  const finish = (state: Session) => { quiet(); update(unsaved(state).length ? { ...state, since: null, waiting: false, reviewing: true } : null); if (!unsaved(state).length) go('today') }
   const moveTo = (state: Session, index: number, ready = false) => {
-    metronome.stop()
+    quiet(); paused.current = null
     const b = state.blocks[index]
     if (!b) return finish({ ...state, index })
     const waiting = s.hold && b.kind === 'work' && !ready
@@ -126,12 +134,12 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
   const endDrill = () => (remaining <= 0 ? endBlock() : update({ ...settled(), spent, since: s.since && Date.now() }))
   const setDrill = (drill: Drill) => {
     if (s.drill && drillDone(drill) && !drillDone(s.drill)) void metronome.cue('go').catch(() => {})
-    if (!s.since) click(block) // Playing again ends a pause.
+    if (!s.since) click(block, null, true) // Playing again ends a pause.
     update({ ...s, drill, since: s.since ?? Date.now() })
   }
   const flag = () => { if (work) update({ ...s, marks: { ...s.marks, [work.id]: (s.marks[work.id] ?? 0) + 1 } }) }
   const begin = () => { update({ ...s, waiting: false, since: Date.now() }); click(block) }
-  const toggle = () => { if (s.since) { metronome.stop(); update({ ...s, spent, since: null }) } else { update({ ...s, since: Date.now() }); click(block) } }
+  const toggle = () => { if (s.since) { paused.current = metronome.state.run?.index ?? null; metronome.stop(); update({ ...s, spent, since: null }) } else { update({ ...s, since: Date.now() }); click(block, paused.current); paused.current = null } }
   const forward = () => (s.waiting ? begin() : endBlock(block.kind === 'break'))
   const rate = (r?: Rating) => { if (!work) return; const first = { ...s.first }; if (r) first[work.id] = r; else delete first[work.id]; update({ ...s, first }) }
   const asksFirst = !!work && block.kind === 'work' && block.part === 1 && !!work.schedule.lastPractice
@@ -149,11 +157,12 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
     void metronome.cue('soon').catch(() => {})
   })
   useKeys({
-    forward: () => { if (!s.drill) forward(); else if (drillDone(s.drill)) endDrill(); else setDrill(drillMark(s.drill, true)) },
-    back: () => { if (s.waiting) return; if (!s.drill) toggle(); else if (!drillDone(s.drill)) setDrill(drillMark(s.drill, false)) },
+    forward: () => { if (!s.drill) { if (!runKey(1)) forward() } else if (drillDone(s.drill)) endDrill(); else setDrill(drillMark(s.drill, true)) },
+    back: () => { if (s.waiting) return; if (!s.drill) { if (!runKey(-1)) toggle() } else if (!drillDone(s.drill)) setDrill(drillMark(s.drill, false)) },
     space: () => (s.waiting ? begin() : toggle()),
     other: key => {
       if (s.waiting || !work) return false
+      if (runLetter(key)) return true
       if (key.toLowerCase() === 'h') flag()
       else if (asksFirst && /^[1-4]$/.test(key)) rate(ratings[Number(key) - 1])
       else return false
@@ -184,7 +193,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
       <button className="primary next-button" onClick={begin}><Play size={30} /> {number === 1 ? 'Begin' : 'Next'}</button>
       <p className="hint">The clock is stopped. Press Space, the right arrow or a page-turner pedal when you are ready.</p>
       {next && <p className="hint">After this: {next.name}</p>}
-    </div><div className="session-tools"><ChordStrip refs={work?.chords ?? []} /><button className="subtle flush" onClick={() => drop(block.exerciseId)}>Leave this exercise out</button></div></Panel>
+    </div><div className="session-tools">{work?.steps && <HowTo exercise={work} />}<ChordStrip refs={work?.chords ?? []} /><button className="subtle flush" onClick={() => drop(block.exerciseId)}>Leave this exercise out</button></div></Panel>
     : s.drill && work ? <Panel><DrillView name={work.name} drill={s.drill} onChange={setDrill} onDone={endDrill} />
       <div className="session-tools"><p className="hint center">{remaining > 0 ? `${clock(remaining)} left for this exercise` : 'The time is up. Finish the drill, then the session goes on.'}</p>
         <div className="actions center"><button className="secondary" onClick={toggle}>{s.since ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}</button><button className="subtle flush" onClick={endDrill}>Stop the drill</button></div>
@@ -195,19 +204,21 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
           <p>{block.long ? 'Stand up, move, look away from the screen.' : 'Hands still. Your brain replays what you just did.'}</p></>
           : <><div className="eyebrow">{block.parts > 1 ? `Turn ${block.part} of ${block.parts}` : 'Practice'}</div><h1>{work?.name ?? 'Removed exercise'}</h1>
             <p className="detail center">{dot}{work?.subcategory}</p>{work?.objective && <p>{work.objective}</p>}{work?.strategy && <p><strong>Strategy:</strong> {work.strategy}</p>}</>}
+        {work?.steps && block.kind === 'work' && <Runner key={work.id} exercise={work} />}
         <div className="countdown" role="timer" aria-label={`${Math.ceil(remaining / 60)} minutes left`}>{clock(Math.max(0, remaining))}</div>
         <p className={soon ? 'next-up soon' : 'next-up'} aria-live="polite">{next ? <>{soon ? 'Get ready' : 'Up next'}: <strong>{next.name}</strong>{next.bpm ? ` at ${next.bpm} BPM` : ''}{block.kind === 'break' && next.objective && <><br />{next.objective}</>}</> : 'Last one. Then you rate the session.'}</p>
-        <button className="primary next-button" onClick={forward}><SkipForward size={26} /> Next</button>
+        <button className="primary next-button" onClick={forward}><SkipForward size={26} /> {run ? 'Next exercise' : 'Next'}</button>
         <div className="actions center"><button className="secondary big" onClick={toggle}>{s.since ? <><Pause size={18} /> Pause</> : <><Play size={18} /> Resume</>}</button>
           {work && <button className="secondary big" onClick={flag}><Flag size={18} /> Mark hard spot{s.marks[work.id] ? ` (${s.marks[work.id]})` : ''}</button>}</div>
-        <p className="hint hide-small">Space pauses. The right arrow or a page-turner pedal goes on; the left one pauses. H marks a hard spot, to name at the end.</p>
+        <p className="hint hide-small">{run ? 'While the metronome runs the exercise, the right arrow or pedal goes to the next stage and the left one goes back. R repeats, S stays, Space pauses.' : <>Space pauses. The right arrow or a page-turner pedal goes on; the left one pauses. H marks a hard spot, to name at the end.</>}</p>
       </div>
       {work && block.kind === 'work' && <div className="session-tools">
+        {work.steps && <HowTo exercise={work} />}
         {asksFirst && <><RatingPicker label="Play it once, cold. How was that first try?" value={s.first[work.id]} onChange={rate} /><p className="hint hide-small">Or press 1 to 4. You can also fill it in at the end.</p></>}
         {canVary(work) && <p className="hint"><strong>Vary it:</strong> {variations[(s.index + work.name.length) % variations.length]}</p>}
         <ChordStrip refs={work.chords} />
         <LearningChords key={work.id} exercise={work} />
-        <div className="drill"><div><strong>Drill a hard spot</strong><p>Count the tries until it is right, then lock it in with correct ones in a row.</p></div><button className="secondary small" onClick={() => setDrill(newDrill)}>Start drill</button></div>
+        <div className="drill"><div><strong>Drill a hard spot</strong><p>Count the tries until it is right, then lock it in with correct ones in a row.</p></div><button className="secondary small" onClick={() => { if (run) metronome.stop(); setDrill(newDrill) }}>Start drill</button></div>
         <Microbreaks key={s.index} />
         <MiniMetronome bpm={work.bpm} />
         <button className="subtle flush" onClick={() => drop(work.id)}>Leave this exercise out</button>

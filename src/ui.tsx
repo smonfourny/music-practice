@@ -63,3 +63,30 @@ export function LogRow({ log: l, category, onEdit, showDay }: { log: Log; catego
     {journal.map(([k, v]) => <p key={k} className="journal"><strong>{k}</strong> {v}</p>)}
   </div><span className="muted nowrap">{[l.minutes && minutesText(l.minutes), l.bpm && `${l.bpm} BPM`].filter(Boolean).join(' · ')}</span></div>
 }
+
+/** Keeps a screen on a music stand from going dark. */
+export function useAwake() {
+  useEffect(() => {
+    let lock: WakeLockSentinel | undefined, gone = false
+    const ask = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(l => { if (gone) void l.release(); else lock = l }).catch(() => {}) }
+    ask(); document.addEventListener('visibilitychange', ask)
+    return () => { gone = true; document.removeEventListener('visibilitychange', ask); void lock?.release() }
+  }, [])
+}
+
+/** Forward and back are also what Bluetooth page-turner pedals send. `other` says whether it used the key. */
+export function useKeys(on: { forward: () => void; back: () => void; space?: () => void; other?: (key: string) => boolean }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const at = e.target instanceof Element ? e.target : document.body
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || at.closest('input, textarea, select, dialog')) return
+      if (e.key === 'PageDown' || e.key === 'ArrowRight') on.forward()
+      else if (e.key === 'PageUp' || e.key === 'ArrowLeft') on.back()
+      else if (e.key === ' ') { if (!on.space || at.closest('button, a, summary')) return; on.space() }
+      else if (!on.other?.(e.key)) return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+}

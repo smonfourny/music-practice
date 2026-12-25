@@ -310,6 +310,39 @@ try {
     await shot(page, 'exercise')
     for (const p of ['calendar', 'progress', 'exercises', 'settings', 'serial']) { await go(page, p); await page.locator('h1').waitFor(); await page.waitForTimeout(150); await shot(page, p) }
   })
+  await step('the metronome runs an exercise stage by stage', async () => {
+    const ids = await page.evaluate(async () => Object.fromEntries((await (await fetch('/api/data')).json()).exercises.map(e => [e.name, e.id])))
+    await go(page, 'exercises/' + ids['Internal pulse']); await page.getByRole('heading', { name: 'How to practice it' }).waitFor(); await shot(page, 'steps')
+    // Fast and short, to see the change of stage happen by itself.
+    await page.evaluate(id => fetch('/api/data').then(r => r.json()).then(d => { const e = d.exercises.find(x => x.id === id); return fetch('/api/exercises/' + id, { method: 'PUT', body: JSON.stringify({ ...e, bpm: 400 }) }) }), ids['Internal pulse'])
+    await page.reload(); await page.getByLabel('Bars in each stage').selectOption('4'); await page.getByRole('button', { name: 'Run it' }).click()
+    await page.getByText('Stage 1 of 4').waitFor(); await page.getByText(/Bar 4 of 4/).waitFor(); await page.getByText('Stage 2 of 4').waitFor()
+    await page.keyboard.press('s'); await page.getByText('It stays on this stage').waitFor(); await page.waitForTimeout(3600)
+    assert.equal(await page.getByText('Stage 2 of 4').count(), 1); assert.equal(await page.locator('.runner h2').innerText(), 'Backbeat')
+    await page.keyboard.press('PageDown'); await page.getByText('Stage 3 of 4').waitFor()
+    await page.keyboard.press('PageUp'); await page.getByText('Stage 2 of 4').waitFor()
+    await page.keyboard.press('PageDown'); await page.keyboard.press('PageDown'); await page.getByText('Stage 4 of 4').waitFor(); await shot(page, 'steps-running')
+    await page.keyboard.press('Space'); await page.getByRole('button', { name: 'Run it' }).waitFor()
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage['practice-room-metronome']).placement), 'beats')
+    await go(page, 'exercises/' + ids['Blues guide tones']); await page.getByRole('button', { name: 'Run it' }).click(); await page.getByText('A7: D 5, G 6').first().waitFor(); await shot(page, 'steps-blues')
+    // Editing: a pattern that is added becomes a stage.
+    await page.getByRole('button', { name: 'Stop the run' }).click(); await go(page, 'exercises/cc')
+    await page.getByRole('button', { name: 'Add steps' }).click(); await page.getByLabel(/^How to practice it/).fill('Change chords with the'); await page.getByLabel('Add a metronome pattern').selectOption('Offbeats'); await shot(page, 'steps-edit')
+    await page.getByRole('button', { name: 'Save exercise' }).click(); await page.getByRole('button', { name: 'Start the metronome: Offbeats' }).waitFor()
+    // In a session the pedal moves between stages, a pause remembers the stage, and after the last one the pedal goes on.
+    await page.evaluate(async id => {
+      const e = (await (await fetch('/api/data')).json()).exercises.find(x => x.id === id), d = new Date()
+      const startDue = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+      await fetch('/api/exercises/pulse2', { method: 'PUT', body: JSON.stringify({ ...e, name: 'Pulse again', startDue }) })
+    }, ids['Internal pulse'])
+    await go(page, 'today'); await page.reload(); await page.getByRole('button', { name: /Start timed session/ }).click(); await page.locator('.checkbox-row', { hasText: 'Pulse again' }).waitFor()
+    for (const box of await page.locator('.checkbox-row').all()) if (!(await box.innerText()).startsWith('Pulse again')) await box.getByRole('checkbox').uncheck()
+    await page.getByRole('button', { name: 'Start', exact: true }).click(); await page.getByRole('button', { name: 'Begin' }).waitFor(); await page.keyboard.press('PageDown')
+    await page.getByText('Stage 1 of 4').waitFor(); await page.keyboard.press('s'); await page.keyboard.press('PageDown'); await page.getByText('Stage 2 of 4').waitFor(); await shot(page, 'session-run')
+    await page.keyboard.press('Space'); await page.getByRole('button', { name: 'Resume' }).waitFor(); await page.keyboard.press('Space'); await page.getByText('Stage 2 of 4').waitFor()
+    await page.keyboard.press('PageDown'); await page.keyboard.press('PageDown'); await page.getByText('Stage 4 of 4').waitFor(); await page.keyboard.press('PageDown')
+    await page.getByRole('button', { name: /Start timed session/ }).waitFor()
+  })
   await step('losing the connection keeps the form open and says so', async () => {
     await go(page, 'today'); await page.context().setOffline(true)
     await page.getByRole('button', { name: 'Log practice' }).click()

@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Archive, ArchiveRestore, ExternalLink, Pause, Pencil, Play, Plus } from 'lucide-react'
 import { isRestDay, isWhole, nextPracticeDay, phase, resumeDates, type Exercise, type Link, type Log, type Piece } from '../shared/domain'
+import { metronome } from './metronome'
+import { Runner, Steps } from './metronome-view'
 import { TempoChart } from './charts'
 import { ChordStrip } from './chords'
 import { ExerciseDialog, LogDialog, PieceDialog } from './forms'
@@ -42,6 +44,7 @@ export function ExercisePage({ id }: { id: string }) {
   const { data, saveExercise, reschedule, say } = useStore(), today = useToday(), dueText = useDueText()
   const [editing, setEditing] = useState(false), [log, setLog] = useState<Log | 'new' | null>(null)
   const e = data.exercises.find(x => x.id === id), category = data.categories.find(c => c.id === e?.category)
+  useEffect(() => () => { if (metronome.state.run) metronome.stop() }, [])
   const move = useSubmit(async f => { if (e && await reschedule(e.id, text(f, 'due'), text(f, 'step') === '' ? undefined : Number(text(f, 'step')))) say('Schedule changed') })
   if (!e) return <><PageHead title="Exercise not found" /><a className="secondary" href="#/exercises">Back to exercises</a></>
   const logs = data.logs.filter(l => l.exerciseId === id), total = logs.reduce((n, l) => n + (l.minutes ?? 0), 0), piece = data.pieces.find(p => p.id === e.pieceId)
@@ -55,6 +58,7 @@ export function ExercisePage({ id }: { id: string }) {
       <div className="metric"><span className="metric-label">Practiced</span><strong>{logs.length}<small> {logs.length === 1 ? 'time' : 'times'}</small></strong><span className="muted">{minutesText(total)} in all</span></div></div>
     {(e.objective || e.strategy || e.links.length > 0 || e.chords.length > 0) && <Panel><div className="pad stack">{e.objective && <p><strong>Objective:</strong> {e.objective}</p>}{e.strategy && <p><strong>Strategy:</strong> {e.strategy}</p>}<Links links={e.links} />
       <ChordStrip refs={e.chords} onRemove={ref => void saveExercise(e.id, { ...exerciseInput(e), chords: e.chords.filter(x => x !== ref) })} /></div></Panel>}
+    <Panel title="How to practice it" side={<button className="subtle" onClick={() => setEditing(true)}>{e.steps ? 'Edit' : 'Add steps'}</button>}><div className="pad">{e.steps ? <><Runner exercise={e} keys /><Steps exercise={e} /></> : <p className="hint">Nothing here yet. Write down what to play, how to know that you have it, and how to make it easier or harder.</p>}</div></Panel>
     <TempoChart logs={logs} target={e.targetBpm} />
     {rated.length > 0 && <Panel title="What lasted" sub="First-try rating of each session, or the final one when there was no first try"><ol className="retention">{rated.map(l => { const r = (l.startRating ?? l.rating)!; return <li key={l.id} className={r}><span>{ratingLabel[r]}</span><small>{showDate(l.date, { month: 'short', day: 'numeric' })}</small></li> })}</ol></Panel>}
     <Panel title="History">{logs.map(l => <LogRow key={l.id} log={l} category={category} showDay onEdit={() => setLog(l)} />)}{!logs.length && <p className="empty">No practice logged yet.</p>}</Panel>

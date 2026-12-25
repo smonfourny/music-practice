@@ -69,7 +69,8 @@ export function tapStats(errors: number[]) {
   return { mean: Math.round(mean), spread: Math.round(Math.sqrt(errors.reduce((a, b) => a + (b - mean) ** 2, 0) / errors.length)) }
 }
 
-export const drills: { name: string; how: string; set: Partial<MetronomeConfig> }[] = [
+export type Drill = { name: string; how: string; set: Partial<MetronomeConfig> }
+export const drills: Drill[] = [
   { name: 'Steady click', how: 'Every beat sounds. Tap your foot and count aloud.', set: {} },
   { name: 'Backbeat', how: 'The click is on 2 and 4, like a snare. Step on 1 and 3.', set: { placement: 'backbeat' } },
   { name: 'Downbeat only', how: 'One click for each bar. Sway through the silent beats.', set: { placement: 'downbeat' } },
@@ -84,9 +85,16 @@ const drillReset = { placement: 'beats', everyBars: 1, playBars: 2, silentBars: 
 export const applyDrill = (c: MetronomeConfig, set: Partial<MetronomeConfig>) =>
   normalise({ ...c, ...drillReset, ...set, maxBpm: Math.max(c.maxBpm, clampBpm(c.bpm + 40)) })
 
+const patternKeys = ['placement', 'everyBars', 'playBars', 'silentBars', 'randomMute', 'stepBpm', 'stepBars'] as const
+/** The pulse drill that the pattern is set to now, if it is one of them. */
+export const drillOf = (c: MetronomeConfig) => drills.find(d => { const want = { ...drillReset, ...d.set }; return patternKeys.every(k => c[k] === want[k]) })
+
 // ---------- Engine ----------
 
-type State = { running: boolean; config: MetronomeConfig; beat: number; bar: number; bpm: number; silent: boolean }
+type State = { running: boolean; config: MetronomeConfig; beat: number; bar: number; bpm: number; silent: boolean
+  /** An exercise that the metronome is running, stage by stage. */
+  run: { stages: RunStage[]; index: number; hold: boolean } | null }
+export type RunStage = { drill: Drill; bars: number; bpm: number; text: string; prompts: string[] }
 const STORE = 'practice-room-metronome'
 function saved(): MetronomeConfig {
   try { return { ...defaultConfig, ...JSON.parse(localStorage.getItem(STORE) ?? '{}') } } catch { return defaultConfig }
@@ -102,9 +110,11 @@ class Engine {
   private out?: GainNode
   private timer?: ReturnType<typeof setInterval>
   private visuals = new Set<ReturnType<typeof setTimeout>>()
+  /** The settings from before a run, which come back when it stops. */
+  private before?: MetronomeConfig
   private next = { time: 0, bar: 0, beat: 0, sub: 0 }
 
-  constructor() { const config = saved(); this.state = { running: false, config, beat: -1, bar: 0, bpm: config.bpm, silent: false } }
+  constructor() { const config = saved(); this.state = { running: false, config, beat: -1, bar: 0, bpm: config.bpm, silent: false, run: null } }
   subscribe = (f: () => void) => { this.listeners.add(f); return () => { this.listeners.delete(f) } }
   get = () => this.state
   private set(s: Partial<State>) { this.state = { ...this.state, ...s }; this.listeners.forEach(f => f()) }
@@ -118,7 +128,15 @@ class Engine {
     if (this.next.sub >= config.subdivision) this.next.sub = 0
     // A new tempo restarts the ladder, so that the number on screen is what sounds.
     if (change.bpm !== undefined && this.next.bar > 0) this.next.bar = 0
+    // During a run the pattern is the exercise's, so only a change of tempo is kept: it moves the stages that follow too.
+    if (this.state.run) { this.shiftRun(change.bpm); return }
     try { localStorage.setItem(STORE, JSON.stringify(config)) } catch { /* Private browsing: the settings last until the page closes. */ }
+  }
+  private shiftRun(bpm?: number) {
+    const run = this.state.run
+    if (!run || bpm === undefined) return
+    const by = clampBpm(bpm) - run.stages[this.playing].bpm
+    this.set({ run: { ...run, stages: run.stages.map(s => ({ ...s, bpm: clampBpm(s.bpm + by) })) } })
   }
   async context() {
     if (!this.ctx) {
@@ -132,7 +150,9 @@ class Engine {
   }
   async start() {
     if (this.state.running) return
-    const ctx = await this.context()
+    // Waiting for sound can take a moment. A stop or another start in between makes this one void.
+    const mine = ++this.starts, ctx = await this.context()
+    if (mine !== this.starts) return
     this.next = { time: ctx.currentTime + 0.1, bar: -this.state.config.countInBars, beat: 0, sub: 0 }
     this.beatTimes = []
     this.set({ running: true, beat: -1, bar: this.next.bar })
@@ -140,30 +160,58 @@ class Engine {
     this.timer = setInterval(() => this.schedule(document.hidden ? 1.5 : LOOKAHEAD), 25)
     this.schedule(LOOKAHEAD)
   }
+  /** Runs an exercise from one of its stages. It counts in, goes from stage to stage, and stays on the last one. */
+  startRun(stages: RunStage[], index = 0) {
+    if (!stages[index]) return
+    const hold = this.state.run?.hold ?? false
+    this.stop()
+    this.before = this.state.config
+    this.playing = index
+    this.set({ run: { stages, index, hold }, config: this.stageConfig(stages[index]), bpm: stages[index].bpm })
+    void this.start().catch(() => this.stop())
+  }
+  /** Which stage the scheduler is in. It is slightly ahead of what is heard and shown. */
+  private playing = 0
+  private stageConfig = (s: RunStage) => ({ ...applyDrill(this.state.config, s.drill.set), bpm: s.bpm })
+  goTo = (index: number) => { const run = this.state.run; if (run) this.startRun(run.stages, Math.max(0, Math.min(run.stages.length - 1, index))) }
+  holdStage = (hold: boolean) => { const run = this.state.run; if (run) this.set({ run: { ...run, hold } }) }
+  /** At the end of a bar: moves on when the stage has lasted long enough. */
+  private nextStage() {
+    const run = this.state.run
+    if (!run || run.hold || this.next.bar < run.stages[this.playing].bars || !run.stages[this.playing + 1]) return
+    this.playing++
+    this.next.bar = 0
+    this.set({ config: this.stageConfig(run.stages[this.playing]) })
+  }
+  private starts = 0
   stop = () => {
+    this.starts++
+    if (this.state.run) { this.set({ run: null, config: this.before ?? this.state.config }) }
     clearInterval(this.timer)
     this.visuals.forEach(clearTimeout); this.visuals.clear()
     this.set({ running: false, beat: -1, bpm: this.state.config.bpm, silent: false })
   }
+  /** Starts a pulse drill from its count-in, also when something else was running. */
+  startDrill(set: Partial<MetronomeConfig>, bpm = this.state.config.bpm) { this.stop(); this.configure({ ...applyDrill({ ...this.state.config, bpm }, set) }); void this.start() }
   toggle = () => (this.state.running ? this.stop() : void this.start())
 
   private schedule(ahead: number) {
-    const ctx = this.ctx!, c = this.state.config
+    const ctx = this.ctx!
     // After the computer slept, carry on from now instead of rushing through what was missed.
     if (this.next.time < ctx.currentTime - 0.5) this.next.time = ctx.currentTime + 0.05
     while (this.next.time < ctx.currentTime + ahead) {
-      const { time, bar, beat, sub } = this.next
+      const { time, bar, beat, sub } = this.next, c = this.state.config, playing = this.playing
       const bpm = bpmAt(c, bar), click = clickAt(c, bar, beat, sub)
       if (click) this.click(Math.max(time, ctx.currentTime), click)
       if (!sub) {
         const delay = (time - ctx.currentTime + (ctx.outputLatency || 0)) * 1000
         this.beatTimes.push(performance.now() + delay)
         if (this.beatTimes.length > 64) this.beatTimes.shift()
-        const t = setTimeout(() => { this.visuals.delete(t); this.set({ beat, bar, bpm, silent: !click }) }, Math.max(0, delay))
+        const t = setTimeout(() => { this.visuals.delete(t); const run = this.state.run; this.set({ beat, bar, bpm, silent: !click, ...(run && run.index !== playing && { run: { ...run, index: playing } }) }) }, Math.max(0, delay))
         this.visuals.add(t)
       }
       this.next.time += 60 / bpm / c.subdivision
-      if (++this.next.sub >= c.subdivision) { this.next.sub = 0; if (++this.next.beat >= c.beats.length) { this.next.beat = 0; this.next.bar++ } }
+      if (++this.next.sub >= c.subdivision) { this.next.sub = 0; if (++this.next.beat >= c.beats.length) { this.next.beat = 0; this.next.bar++; this.nextStage() } }
     }
   }
   private click(time: number, kind: 'accent' | 'normal' | 'quiet') {

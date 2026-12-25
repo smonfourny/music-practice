@@ -1,4 +1,5 @@
 // Runs the real Worker code against a real local D1 database (workerd's SQLite) with the real migrations.
+import { starterExercises, wholePieceSteps } from '../shared/domain'
 import { readdirSync, readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getPlatformProxy } from 'wrangler'
@@ -165,6 +166,22 @@ describe('practice data', () => {
     expect((await a('GET', '/data')).body.pieces[0].suspendedOn).toBe('2026-01-05')
     await a('PUT', '/pieces/p1', { name: 'Blue Bossa' })
     expect((await a('GET', '/data')).body.pieces[0]).not.toHaveProperty('suspendedOn')
+  })
+  it('keeps the steps when an older page saves an exercise without them', async () => {
+    await a('PUT', '/exercises/e1', exercise({ steps: 'One\nTwo' }))
+    expect((await a('PUT', '/exercises/e1', exercise({ name: 'Renamed' }))).body).toMatchObject({ name: 'Renamed', steps: 'One\nTwo' })
+    expect((await a('PUT', '/exercises/e1', exercise({ steps: '' }))).body.steps).toBe('')
+  })
+  it('gives the supplied exercises that people already have their steps, and leaves the rest alone', async () => {
+    const u = await signIn(), sql = readFileSync('migrations/0005_exercise_steps.sql', 'utf8').replace(/--.*$/gm, '').split(';').map(s => s.trim()).filter(s => s.startsWith('UPDATE'))
+    for (const [i, { steps: _, ...e }] of starterExercises.entries()) await u.call('PUT', '/exercises/s' + i, { ...e, bpm: 99 })
+    await u.call('PUT', '/exercises/own', exercise({ name: 'My own' }))
+    await u.call('PUT', '/exercises/edited', exercise({ name: 'A major scale', steps: 'Mine' }))
+    await u.call('PUT', '/pieces/p1', { name: 'Blue Bossa' }); await u.call('PUT', '/exercises/whole_p1', exercise({ name: 'Blue Bossa', category: 'repertoire', pieceId: 'p1' }))
+    await db.batch(sql.map(s => db.prepare(s)))
+    const steps = Object.fromEntries((await u.call('GET', '/data')).body.exercises.map((e: any) => [e.id, e.steps]))
+    expect(steps).toEqual({ ...Object.fromEntries(starterExercises.map((e, i) => ['s' + i, e.steps])), own: '', edited: 'Mine', whole_p1: wholePieceSteps })
+    expect((await u.call('GET', '/data')).body.exercises.find((e: any) => e.id === 's0').bpm).toBe(99)
   })
   it('gives pieces that already existed an item in the plan, once', async () => {
     const u = await signIn(), sql = readFileSync('migrations/0003_whole_pieces.sql', 'utf8').replace(/--.*$/gm, '')

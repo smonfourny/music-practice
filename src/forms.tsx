@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { isWhole, modes, strategies, wholeId, type Exercise, type Link, type Log, type Mode, type Piece, type Rating } from '../shared/domain'
+import { isWhole, modes, strategies, wholeId, wholePieceSteps, type Exercise, type Link, type Log, type Mode, type Piece, type Rating } from '../shared/domain'
+import { drills } from './metronome'
 import { exerciseInput, newId, useStore, useToday } from './store'
 import { ConfirmButton, Dialog, number, RatingPicker, text, useSubmit } from './ui'
 
@@ -78,12 +79,12 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
   const [id] = useState(() => exercise?.id ?? newId())
   const usable = data.categories.filter(c => !c.archived || c.id === exercise?.category)
   const [cat, setCat] = useState(exercise?.category ?? category ?? (pieceId && usable.some(c => c.id === 'repertoire') ? 'repertoire' : usable[0]?.id ?? ''))
-  const [links, setLinks] = useState(exercise?.links ?? []), [strategy, setStrategy] = useState(exercise?.strategy ?? '')
+  const [links, setLinks] = useState(exercise?.links ?? []), [strategy, setStrategy] = useState(exercise?.strategy ?? ''), [steps, setSteps] = useState(exercise?.steps ?? '')
   const whole = !!exercise && isWhole(exercise)
   const subs = data.categories.find(c => c.id === cat)?.subcategories ?? []
   const form = useSubmit(async f => {
     const saved = await saveExercise(id, {
-      name: text(f, 'name'), category: cat, subcategory: text(f, 'subcategory'), objective: text(f, 'objective'), strategy, links,
+      name: text(f, 'name'), category: cat, subcategory: text(f, 'subcategory'), objective: text(f, 'objective'), strategy, steps, links,
       minutes: number(f, 'minutes'), bpm: number(f, 'bpm'), targetBpm: number(f, 'targetBpm'), mode: text(f, 'mode') as Mode, pieceId: text(f, 'pieceId') || undefined,
       chords: exercise?.chords ?? [], archived: exercise?.archived ?? false, startDue: exercise ? undefined : text(f, 'startDue') || today,
     })
@@ -98,6 +99,9 @@ export function ExerciseDialog({ exercise, pieceId, category, onClose }: { exerc
         {(current && cat === exercise?.category && !subs.includes(current) ? [current, ...subs] : subs).map(s => <option key={s}>{s}</option>)}</select></label>
     </div>
     <label>Current objective (optional)<textarea name="objective" rows={2} maxLength={4000} defaultValue={exercise?.objective} /></label>
+    <label>How to practice it (optional)<textarea rows={6} maxLength={4000} value={steps} onChange={e => setSteps(e.target.value)} placeholder={'One step on each line\nGot it when: ...\nHarder: ...'} /></label>
+    <p className="hint">A step that names a metronome pattern, such as [Backbeat, 8 bars], becomes a stage the metronome can run. Add “+5 BPM” inside the brackets to speed up. Below it you can write what to play in each bar: Bars: Am | Dm | E7 | Am</p>
+    <label>Add a metronome pattern<select value="" onChange={e => setSteps(v => `${v}${v && !/\s$/.test(v) ? ' ' : ''}[${e.target.value}]`)}><option value="">Choose a pattern…</option>{drills.map(d => <option key={d.name}>{d.name}</option>)}</select></label>
     <label>Practice strategy (optional)<textarea rows={2} maxLength={4000} value={strategy} onChange={e => setStrategy(e.target.value)} /></label>
     <div className="chips tight">{strategies.map(s => <button type="button" className="tag button" key={s} onClick={() => setStrategy(v => (v ? v + ', ' + s.toLowerCase() : s))}>{s}</button>)}</div>
     <div className="form-row">
@@ -123,7 +127,7 @@ export function PieceDialog({ piece, onClose }: { piece?: Piece; onClose: () => 
     const name = text(f, 'name')
     if (!(await save('pieces', id, { name, artist: text(f, 'artist'), notes: text(f, 'notes'), links, archived: piece?.archived ?? false, suspendedOn: piece?.suspendedOn }))) return
     const plan = { name, mode: text(f, 'mode') as Mode, minutes: number(f, 'minutes'), pieceId: id }
-    if (whole ? await saveExercise(whole.id, { ...exerciseInput(whole), ...plan }) : !home || await saveExercise(wholeId(id), { ...plan, category: home.id, subcategory: 'Whole piece', startDue: today })) onClose()
+    if (whole ? await saveExercise(whole.id, { ...exerciseInput(whole), ...plan }) : !home || await saveExercise(wholeId(id), { ...plan, category: home.id, subcategory: 'Whole piece', steps: wholePieceSteps, startDue: today })) onClose()
   })
   return <Dialog title={piece ? 'Edit piece' : 'Add piece'} onClose={onClose}><form onSubmit={form.onSubmit}>
     <label>Title<input name="name" required maxLength={200} defaultValue={piece?.name} autoFocus /></label>

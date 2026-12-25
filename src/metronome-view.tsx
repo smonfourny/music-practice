@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Minus, Play, Plus, Square } from 'lucide-react'
-import { accents, applyDrill, drills, MAX_BPM, metronome, MIN_BPM, tapError, tapStats, tapTempo, useMetronome, type Accent, type MetronomeConfig, type Placement } from './metronome'
-import { PageHead, Panel } from './ui'
+import { accents, applyDrill, drillOf, drills, MAX_BPM, metronome, MIN_BPM, tapError, tapStats, tapTempo, useMetronome, type Accent, type MetronomeConfig, type Placement } from './metronome'
+import { barsAreOpen, isBars, parseSteps, stageLines, stagesOf, type Line } from './steps'
+import { PageHead, Panel, useAwake, useKeys } from './ui'
 
 const accentName: Record<Accent, string> = { accent: 'accented', normal: 'normal', quiet: 'quiet', mute: 'muted' }
 
@@ -16,19 +17,88 @@ function TempoRow() {
   </div>
 }
 
+const BARS = 'practice-room-stage-bars'
+const savedBars = () => { try { return Number(localStorage.getItem(BARS)) || 16 } catch { return 16 } }
+/** Starts the exercise's own metronome run. False when its steps name no pattern. */
+export function runExercise({ steps, bpm }: { steps: string; bpm?: number }, stage = 0) {
+  const stages = stagesOf(steps, { bpm: bpm ?? metronome.state.config.bpm, bars: savedBars() })
+  if (stages.length) metronome.startRun(stages, stage)
+  return stages.length > 0
+}
+
+/** How to do an exercise. The patterns named in the text are buttons: a stage starts the run there, others just play. */
+export function Steps({ exercise: e }: { exercise: { steps: string; bpm?: number } }) {
+  const m = useMetronome(), lines = parseSteps(e.steps), stages = stageLines(lines), now = m.running ? drillOf(m.config) : undefined
+  const show = (l: Line) => l.parts.map((p, i) => {
+    if (!p.tag) return <span key={i}>{p.text}</span>
+    const { drill, up = 0, bpm } = p.tag, stage = stages.indexOf(l), on = stage >= 0 ? m.run?.index === stage : !m.run && now === drill
+    return <button key={i} type="button" className={'drill-link ' + (on ? 'on' : '')} aria-pressed={on} aria-label={`${on ? 'Stop' : 'Start'} the metronome: ${p.text}`} title={drill.how}
+      onClick={() => (on ? metronome.stop() : stage >= 0 ? runExercise(e, stage) : metronome.startDrill(drill.set, (bpm ?? e.bpm ?? m.config.bpm) + up))}>{on ? <Square size={12} /> : <Play size={12} />} {p.text}</button>
+  })
+  const steps = lines.filter(l => !l.label)
+  return <div className="steps"><ol>{steps.map((l, i) => { const below = lines[lines.indexOf(l) + 1]; return <li key={i}>{show(l)}{below && isBars(below) && <small>{below.parts[0]?.text.includes('|') ? 'The screen shows what to play in each bar.' : <>In each bar: {show(below)}</>}</small>}</li> })}</ol>
+    {lines.filter(l => l.label && !isBars(l)).map((l, i) => <p key={i}><strong>{l.label}:</strong> {show(l)}</p>)}</div>
+}
+
+/** Runs the exercise: what to do now, bar by bar, and what comes next. `keys` lets the arrow keys or a pedal change stage. */
+export function Runner({ exercise: e, keys }: { exercise: { steps: string; bpm?: number }; keys?: boolean }) {
+  const m = useMetronome(), run = m.run, [bars, setBars] = useState(savedBars)
+  const names = stageLines(parseSteps(e.steps)).map(l => l.parts.find(p => p.tag)!.text)
+  if (!names.length) return null
+  if (!run) return <div className="runner idle"><div><strong>Let the metronome run it</strong><p>{names.length > 1 ? `${names.length} stages: ${names.join(', then ')}.` : 'It says what to play in each bar.'}</p></div>
+    <div className="actions">{barsAreOpen(e.steps) && <label className="inline">Each for<select aria-label="Bars in each stage" value={bars} onChange={x => { const n = Number(x.target.value); setBars(n); try { localStorage.setItem(BARS, String(n)) } catch { /* Not remembered next time. */ } }}>{[4, 8, 16, 32].map(n => <option key={n} value={n}>{n} bars</option>)}</select></label>}
+      <button className="primary" onClick={() => runExercise(e)}><Play size={16} /> Run it</button></div></div>
+  const { stages, index, hold } = run, stage = stages[index], next = stages[index + 1], bar = Math.max(0, m.bar), prompts = stage.prompts
+  return <div className="runner"><div className="runner-head"><span className="eyebrow">Stage {index + 1} of {stages.length}</span><span className="muted">{m.bar < 0 ? 'Count-in' : next && !hold ? `Bar ${Math.min(bar + 1, stage.bars)} of ${stage.bars}` : `Bar ${bar + 1}`} · {m.running ? m.bpm : stage.bpm} BPM</span></div>
+    <h2 aria-live="polite">{stage.drill.name}</h2><p>{stage.text}</p>
+    {prompts.length > 0 && <div className="prompt"><strong>{prompts[bar % prompts.length]}</strong>{prompts.length > 1 && <span className="muted">Next bar: {prompts[(bar + (m.bar < 0 ? 0 : 1)) % prompts.length]}</span>}</div>}
+    <p className="hint">{!next ? 'This is the last stage. It goes on until you stop.' : hold ? 'It stays on this stage until you let it go on.' : `Then: ${next.drill.name}${next.bpm !== stage.bpm ? ` at ${next.bpm} BPM` : ''}.`}</p>
+    <div className="actions center"><button className="secondary" onClick={() => metronome.goTo(index - 1)} disabled={!index}>Back a stage</button><button className="secondary" onClick={() => metronome.goTo(index)}>Repeat</button>
+      {next && <button className="secondary" aria-pressed={hold} onClick={() => metronome.holdStage(!hold)}>{hold ? 'Go on by itself' : 'Stay here'}</button>}{next && <button className="secondary" onClick={() => metronome.goTo(index + 1)}>Next stage</button>}
+      <button className="primary" onClick={metronome.stop}><Square size={14} /> Stop the run</button></div>
+    {keys && <RunKeys />}</div>
+}
+/** What the forward and back keys do during a run. False when there is nothing to do, so the caller can go on. */
+export function runKey(direction: 1 | -1) {
+  const run = metronome.state.run
+  if (!run || (direction > 0 && !run.stages[run.index + 1])) return false
+  metronome.goTo(run.index + direction)
+  return true
+}
+/** R repeats the stage, S stays on it. */
+export function runLetter(key: string) {
+  const run = metronome.state.run, k = key.toLowerCase()
+  if (!run || (k !== 'r' && k !== 's')) return false
+  if (k === 'r') metronome.goTo(run.index); else metronome.holdStage(!run.hold)
+  return true
+}
+function RunKeys() {
+  useAwake()
+  useKeys({ forward: () => runKey(1), back: () => runKey(-1), space: metronome.stop, other: runLetter })
+  return <p className="hint center hide-small">Right arrow or pedal: next stage. Left: back a stage. R repeats, S stays, Space stops.</p>
+}
+
 /** The small one that sits inside a guided session. It shares its settings with the full page. */
 export function MiniMetronome({ bpm }: { bpm?: number }) {
-  const m = useMetronome()
-  useEffect(() => { if (bpm) metronome.configure({ bpm }) }, [bpm])
-  return <div className="drill"><div><strong>Metronome</strong><p>{m.running ? `${m.bpm} BPM${m.silent ? ', silent beat' : ''}` : `${m.config.bpm} BPM`}</p></div><div className="actions">
+  const m = useMetronome(), drill = drillOf(m.config)
+  useEffect(() => { if (bpm && !metronome.state.run) metronome.configure({ bpm }) }, [bpm])
+  return <div className="drill"><div><strong>Metronome</strong><p>{m.running ? `${m.bpm} BPM${m.silent ? ', silent beat' : ''}` : `${m.config.bpm} BPM`}{drill && drill !== drills[0] && ` · ${drill.name}`}</p></div><div className="actions">
     <button className="icon ring" aria-label="Slower by 2" onClick={() => metronome.configure({ bpm: m.config.bpm - 2 })}><Minus size={16} /></button>
     <button className="icon ring" aria-label="Faster by 2" onClick={() => metronome.configure({ bpm: m.config.bpm + 2 })}><Plus size={16} /></button>
     <button className="secondary small" onClick={metronome.toggle}>{m.running ? 'Stop' : 'Start'}</button></div></div>
 }
 
+const pulseSteps = `Hold one easy chord, or mute the strings with your left hand. Strum once on every beat, whatever the click does.
+Pick a drill below and press Start. One bar of count-in shows you where beat 1 is.
+Tap your foot on every beat and count aloud, also when nothing sounds.
+Got it when: the clicks land exactly on your strums for eight bars, and you never have to rush or wait for them.
+If you lose it: go back to an easier drill. A slower tempo makes the gaps longer, and that is harder.`
+
 export function MetronomePage({ start }: { start?: number }) {
   const m = useMetronome(), c = m.config
   const set = (change: Partial<MetronomeConfig>) => metronome.configure(change)
+  // A run belongs to its exercise. Here the settings are the player's own.
+  useEffect(() => { if (metronome.state.run) metronome.stop() }, [])
   const [drill, setDrill] = useState<number | null>(start !== undefined && drills[start] ? start : null)
   useEffect(() => { if (start !== undefined && drills[start]) metronome.configure(applyDrill(metronome.state.config, drills[start].set)) }, [start])
   const beats = (n: number) => set({ beats: Array.from({ length: n }, (_, i) => c.beats[i] ?? 'normal') })
@@ -50,7 +120,7 @@ export function MetronomePage({ start }: { start?: number }) {
         <label>Volume<input type="range" min="0" max="1" step="0.05" value={c.volume} onChange={e => set({ volume: Number(e.target.value) })} /></label>
       </div>
     </Panel>
-    <Panel title="Pulse drills" sub="Move while you play: tap a foot, sway, or walk in place"><div className="drills">{drills.map((d, i) => <button key={d.name} className={'drill-card ' + (drill === i ? 'on' : '')} aria-pressed={drill === i} onClick={() => { setDrill(i); metronome.configure(applyDrill(c, d.set)) }}><strong>{d.name}</strong><span>{d.how}</span></button>)}</div></Panel>
+    <Panel title="Pulse drills" sub="Move while you play: tap a foot, sway, or walk in place"><div className="pad"><Steps exercise={{ steps: pulseSteps }} /></div><div className="drills">{drills.map((d, i) => <button key={d.name} className={'drill-card ' + (drill === i ? 'on' : '')} aria-pressed={drill === i} onClick={() => { setDrill(i); metronome.configure(applyDrill(c, d.set)) }}><strong>{d.name}</strong><span>{d.how}</span></button>)}</div></Panel>
     <TimingCheck />
     <Panel><details className="pad"><summary>All pattern settings</summary>
       <div className="form-row"><label>Clicks fall on<select value={c.placement} onChange={e => set({ placement: e.target.value as Placement })}><option value="beats">Every beat</option><option value="offbeats">Offbeats</option><option value="backbeat">Beats 2 and 4</option><option value="downbeat">Downbeats only</option></select></label>

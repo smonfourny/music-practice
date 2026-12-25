@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { allVoicings, chordLabel, describe as describeChord, harmonyProblems, identify, isKind, midi, nextChord, NOTES, playabilityProblems, qualities, ROOTLESS, searchChords, withoutRoot } from '../shared/chords'
-import { applyDrill, bpmAt, clickAt, defaultConfig, drills, tapError, tapStats, tapTempo, type MetronomeConfig } from '../src/metronome'
+import { allVoicings, chordLabel, describe as describeChord, harmonyProblems, identify, isKind, midi, nextChord, NOTES, OPEN_STRINGS, playabilityProblems, qualities, ROOTLESS, searchChords, withoutRoot } from '../shared/chords'
+import { starterExercises, wholePieceSteps } from '../shared/domain'
+import { barsAreOpen, parseSteps, randomNotes, stagesOf } from '../src/steps'
+import { applyDrill, bpmAt, clickAt, defaultConfig, drillOf, drills, tapError, tapStats, tapTempo, type MetronomeConfig } from '../src/metronome'
 
 const library: Record<string, Record<string, [string, string][]>> = JSON.parse(readFileSync('public/chords.json', 'utf8'))
 const frets = (code: string) => code.split('-').map(f => (f === 'x' ? -1 : Number(f)))
@@ -114,5 +116,41 @@ describe('metronome patterns', () => {
     expect(tapTempo([0, 500, 9000, 10000])).toBe(60)
     expect(tapError(1010, [500, 1000, 1500])).toBe(10)
     expect(tapStats([10, -10, 10, -10])).toEqual({ mean: 0, spread: 10 })
+  })
+})
+
+describe('exercise steps', () => {
+  const steps = (name: string) => starterExercises.find(e => e.name === name)!.steps
+  const run = (name: string, bpm = 70) => stagesOf(steps(name), { bpm, bars: 16 })
+  it('turns the lines that name a pattern into stages', () => {
+    expect(run('Internal pulse').map(s => [s.drill.name, s.bars, s.bpm])).toEqual([['Steady click', 16, 70], ['Backbeat', 16, 70], ['Downbeat only', 16, 70], ['Every other downbeat', 16, 70]])
+    expect(run('Chromatic warm-up', 60).map(s => [s.bars, s.bpm, s.prompts.length])).toEqual([[12, 60, 12], [12, 64, 12], [12, 68, 12]])
+    expect(run('Eighth-note rhythm').map(s => [s.drill.name, s.bars, s.prompts.length])).toEqual([['Steady click', 2, 0], ['Steady click', 8, 0], ['Steady click', 8, 1], ['Steady click', 16, 2], ['Backbeat', 16, 2]])
+    expect(run('Blues guide tones').map(s => [s.bars, s.bpm])).toEqual([[12, 80], [24, 80], [24, 80]])
+    expect([barsAreOpen(steps('Internal pulse')), barsAreOpen(steps('A major scale'))]).toEqual([true, false])
+    expect(stagesOf(wholePieceSteps, { bpm: 80 })).toEqual([])
+  })
+  it('leaves no pattern misspelled in a supplied text, and keeps unknown brackets as text', () => {
+    for (const e of starterExercises) expect(parseSteps(e.steps).flatMap(l => l.parts).filter(p => !p.tag && /[[\]]/.test(p.text)), e.name).toEqual([])
+    expect(parseSteps('Play [softly] with [Backbeat, 3 cats]')).toEqual([{ label: undefined, parts: [{ text: 'Play ' }, { text: '[softly]' }, { text: ' with ' }, { text: '[Backbeat, 3 cats]' }] }])
+  })
+  it('tells the truth about the notes', () => {
+    const open: Record<string, number> = { 'low e': 40, a: 45, d: 50, g: 55, b: 59, 'high e': 64 }
+    const played = (text: string) => [...text.toLowerCase().matchAll(/(low e|high e|[adgb])((?: \d+)+)/g)].flatMap(m => m[2].trim().split(' ').map(f => open[m[1]] + Number(f)))
+    const scale = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24].map(n => 45 + n)
+    expect(played(run('A major scale')[0].prompts.join(', '))).toEqual([...scale, ...scale.slice(0, -1).reverse()])
+    // Third and seventh of each chord, and a real 12-bar form.
+    const tones: Record<string, number[]> = { A7: [7, 1], D7: [6, 0], E7: [8, 2] }, bars = run('Blues guide tones')[0].prompts
+    for (const p of bars) expect(played(p.split(':')[1]).map(n => n % 12), p).toEqual(tones[p.split(':')[0]])
+    expect(bars.map(p => p[0]).join('')).toBe('AAAADDAAEDAA')
+    expect([8, 3, 10, 5, 1, 8].map((f, i) => (OPEN_STRINGS[i] + f) % 12)).toEqual([0, 0, 0, 0, 0, 0])
+  })
+  it('asks for every note once on every string', () => {
+    const notes = randomNotes()
+    expect([notes.length, new Set(notes).size]).toEqual([72, 72])
+    expect(new Set(notes.slice(0, 6).map(n => n.split(' on ')[0])).size).toBe(1)
+  })
+  it('recognises the drill that is set', () => {
+    for (const d of drills) expect(drillOf(applyDrill(defaultConfig, d.set))?.name).toBe(d.name)
   })
 })

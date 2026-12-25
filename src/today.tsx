@@ -123,7 +123,7 @@ function PulseCard({ today }: { today: string }) {
   const i = drillOfTheDay(today), drill = drills[i], name = `Pulse drill: ${drill.name}`
   const done = data.logs.some(l => l.date === today && l.name === name), focus = data.categories.find(c => c.id === 'rhythm')
   return <Panel title="Rhythm focus" sub="A different pulse drill every day" side={done ? <span className="tag"><Check size={13} /> Done today</span> : undefined}>
-    <div className="simple-row"><div className="grow"><strong>{drill.name}</strong><p>{drill.how}</p></div><div className="actions">
+    <div className="simple-row"><div className="grow"><strong>{drill.name}</strong><p>{drill.how} Strum one chord or muted strings on every beat.</p></div><div className="actions">
       <a className="secondary small" href={'#/metronome/' + i}>Open drill</a>
       {!done && <button className="secondary small" disabled={busy} onClick={async () => { setBusy(true); await saveLog(newId(), { name, category: focus?.id, date: today, minutes: 5 }); setBusy(false) }}>Log 5 min</button>}</div></div>
   </Panel>

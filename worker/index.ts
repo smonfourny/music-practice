@@ -12,7 +12,7 @@ const json = <T>(v: string | number | null) => JSON.parse(String(v)) as T
 const toCategory = (r: Row): Category => ({ id: String(r.id), name: String(r.name), color: String(r.color), subcategories: json(r.subcategories), position: Number(r.position), archived: !!r.archived })
 const toPiece = (r: Row): Piece => ({ id: String(r.id), name: String(r.name), artist: String(r.artist), notes: String(r.notes), links: json(r.links), archived: !!r.archived, suspendedOn: opt(r.suspended_on) })
 const toExercise = (r: Row): Exercise => ({
-  id: String(r.id), name: String(r.name), category: String(r.category), subcategory: String(r.subcategory), objective: String(r.objective), strategy: String(r.strategy),
+  id: String(r.id), name: String(r.name), category: String(r.category), subcategory: String(r.subcategory), objective: String(r.objective), strategy: String(r.strategy), steps: String(r.steps),
   minutes: opt(r.minutes), bpm: opt(r.bpm), targetBpm: opt(r.target_bpm), mode: r.mode as Exercise['mode'], pieceId: opt(r.piece_id),
   chords: json(r.chords), links: json(r.links), archived: !!r.archived, schedule: { step: Number(r.step), due: String(r.due), lastPractice: opt(r.last_practice) },
 })
@@ -90,14 +90,14 @@ const data = new Hono<AppEnv>()
     const start = v.startDue ?? localDate()
     // Editing never touches the schedule columns: those only come from practice or from /schedule.
     const row = await c.env.DB.prepare(
-      `INSERT INTO exercises (user_id, id, name, category, subcategory, objective, strategy, minutes, bpm, target_bpm, mode, piece_id, chords, links, archived, base_step, base_due, step, due)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?)
+      `INSERT INTO exercises (user_id, id, name, category, subcategory, objective, strategy, minutes, bpm, target_bpm, mode, piece_id, chords, links, archived, steps, base_step, base_due, step, due)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ifnull(?, ''), 0, ?, 0, ?)
        ON CONFLICT DO UPDATE SET name = excluded.name, category = excluded.category, subcategory = excluded.subcategory, objective = excluded.objective,
          strategy = excluded.strategy, minutes = excluded.minutes, bpm = excluded.bpm, target_bpm = excluded.target_bpm, mode = excluded.mode,
-         piece_id = excluded.piece_id, chords = excluded.chords, links = excluded.links, archived = excluded.archived
+         piece_id = excluded.piece_id, chords = excluded.chords, links = excluded.links, archived = excluded.archived, steps = ifnull(?, steps)
        RETURNING *`,
     ).bind(c.get('user').id, id, v.name, v.category, v.subcategory, v.objective, v.strategy, v.minutes ?? null, v.bpm ?? null, v.targetBpm ?? null, v.mode,
-      v.pieceId ?? null, JSON.stringify(v.chords), JSON.stringify(v.links), +v.archived, start, start).first<Row>()
+      v.pieceId ?? null, JSON.stringify(v.chords), JSON.stringify(v.links), +v.archived, v.steps ?? null, start, start, v.steps ?? null).first<Row>()
     return c.json(toExercise(row!))
   })
   .post('/exercises/:id/schedule', async c => {

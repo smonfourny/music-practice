@@ -33,5 +33,6 @@ Gebrian has not tested or endorsed these.
 - A hard part named at the end of a session becomes an exercise of its own (a passage, for a piece). It starts the same day if you drill it right away, otherwise the next day.
 - In the hard-spot drill the first correct try opens the row, so ten tries ask for six in a row: that one and five more. One mistake starts the row again, but does not raise the goal.
 - Chords marked as learning show up in exercises with "chord" in their name or subcategory, and folded away in the others. Practicing changes between them in time with the metronome is this app's idea.
+- The practice steps of the supplied exercises, and the stages that the metronome runs from them, were written for this app.
 - Sessions that fall on a rest day move to the next practice day. Nothing is ever shown as missed.
 - Passages of a suspended piece leave the plan. When it is resumed, what came due returns two passages a day at the stage it had, and the first try decides from there.

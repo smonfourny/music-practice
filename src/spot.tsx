@@ -5,34 +5,7 @@ import { ChordStrip } from './chords'
 import { metronome } from './metronome'
 import { MiniMetronome } from './metronome-view'
 import { go, newId, useStore, useToday } from './store'
-import { PageHead, Panel, RatingPicker, text, useSubmit } from './ui'
-
-/** Keeps a screen on a music stand from going dark. */
-export function useAwake() {
-  useEffect(() => {
-    let lock: WakeLockSentinel | undefined, gone = false
-    const ask = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(l => { if (gone) void l.release(); else lock = l }).catch(() => {}) }
-    ask(); document.addEventListener('visibilitychange', ask)
-    return () => { gone = true; document.removeEventListener('visibilitychange', ask); void lock?.release() }
-  }, [])
-}
-
-/** Forward and back are also what Bluetooth page-turner pedals send. `other` says whether it used the key. */
-export function useKeys(on: { forward: () => void; back: () => void; space?: () => void; other?: (key: string) => boolean }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const at = e.target instanceof Element ? e.target : document.body
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || at.closest('input, textarea, select, dialog')) return
-      if (e.key === 'PageDown' || e.key === 'ArrowRight') on.forward()
-      else if (e.key === 'PageUp' || e.key === 'ArrowLeft') on.back()
-      else if (e.key === ' ') { if (!on.space || at.closest('button, a, summary')) return; on.space() }
-      else if (!on.other?.(e.key)) return
-      e.preventDefault()
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  })
-}
+import { PageHead, Panel, RatingPicker, text, useAwake, useKeys, useSubmit } from './ui'
 
 export function DrillView({ name, drill: d, onChange, onDone, doneLabel = 'Done' }: { name: string; drill: Drill; onChange: (d: Drill) => void; onDone: () => void; doneLabel?: string }) {
   const goal = drillGoal(d), done = drillDone(d), more = drillGoal({ ...d, further: true })
