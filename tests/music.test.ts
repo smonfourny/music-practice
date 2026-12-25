@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { chordLabel, harmonyProblems, identify, nextChord, NOTES, playabilityProblems, qualities, searchChords } from '../shared/chords'
+import { allVoicings, chordLabel, describe as describeChord, harmonyProblems, identify, isKind, midi, nextChord, NOTES, playabilityProblems, qualities, ROOTLESS, searchChords, withoutRoot } from '../shared/chords'
 import { applyDrill, bpmAt, clickAt, defaultConfig, drills, tapError, tapStats, tapTempo, type MetronomeConfig } from '../src/metronome'
 
 const library: Record<string, Record<string, [string, string][]>> = JSON.parse(readFileSync('public/chords.json', 'utf8'))
@@ -9,11 +9,30 @@ const fingers = (code: string) => [...code].map(Number)
 
 describe('chord library', () => {
   it('finds chords by typed name, with either spelling', () => {
-    const find = (q: string) => searchChords(library, q).map(c => chordLabel(c.root, c.suffix))
-    expect(new Set(find('G').slice(0, library.G.major.length))).toEqual(new Set(['G']))
+    const find = (q: string) => searchChords(library, q).map(c => c.label)
+    expect(new Set(find('G').slice(0, 3))).toEqual(new Set(['G']))
     for (const [typed, label] of [['bbm7', 'B♭m7'], ['A#m7', 'B♭m7'], ['db', 'C♯'], ['Cmaj', 'C'], ['b', 'B'], ['C/G', 'C/G'], [' f♯m ', 'F♯m']]) expect(find(typed)[0], typed).toBe(label)
     expect(find('')).toContain('Am')
     expect(find('H7')).toEqual([])
+  })
+  it('names a voicing by its lowest note, whatever name the source filed it under', () => {
+    expect(describeChord('C', '7', frets('x-x-5-5-5-6'))).toMatchObject({ bass: 'G', label: 'C7/G' })
+    expect(describeChord('C', '7', frets('x-3-2-3-1-0')).label).toBe('C7')
+    expect(describeChord('C', '9_rootless', frets('x-7-8-7-8-x'))).toMatchObject({ rootless: true, label: 'C9 (rootless)' })
+    expect(allVoicings(library).filter(v => !v.rootless && !v.label.includes('/') && v.bass !== v.root).map(v => v.label)).toEqual([])
+  })
+  it('has shells on two strings, movable jazz voicings and rootless ones in every key', () => {
+    const all = allVoicings(library), of = (root: string, base: string, kind: 'shell' | 'grip' | 'rootless') => all.filter(v => v.root === root && v.base === base && isKind(v, kind))
+    for (const root of NOTES) {
+      for (const t of ['maj7', '7', 'm7', 'm7b5', '6', 'm6']) expect(of(root, t, 'shell').length, `${root}${t} shells`).toBeGreaterThanOrEqual(2)
+      for (const t of ['maj7', '7', 'm7', 'm7b5', 'dim7', '9', '13', 'm13', '7b13', '13b9', '7b9', '7#9', '7#11', '9sus4', '13sus4']) expect(of(root, t, 'grip').length, `${root}${t} grips`).toBeGreaterThanOrEqual(1)
+      for (const t of ['maj9', '69', '9', '13', 'm9', 'm11', '7b9', '7#9b13', '13b9']) expect(of(root, t, 'rootless').length, `${root}${t} rootless`).toBeGreaterThanOrEqual(1)
+    }
+    expect(of('G', '7', 'shell').map(v => v.frets.join())).toContain('3,-1,3,4,-1,-1')
+    expect(all.filter(v => v.rootless && midi(v.frets).some(n => n % 12 === NOTES.indexOf(v.root)))).toEqual([])
+    // A doubled note, or an open string, is not a jazz grip, and a fifth is not part of a shell.
+    expect(of('C', '7', 'grip').map(v => v.frets.join())).not.toContain('-1,3,2,3,1,0')
+    expect(of('G', '7', 'shell').map(v => v.frets.join())).not.toContain('3,-1,3,4,3,-1')
   })
   it('never changes to the chord that is already held', () => {
     for (const n of [2, 3, 7]) for (const r of [0, 0.5, 0.999]) for (let c = 0; c < n; c++) expect(nextChord(n, c, () => r)).not.toBe(c)
@@ -22,12 +41,12 @@ describe('chord library', () => {
   it('has only voicings that are correct and playable', () => {
     let n = 0
     for (const [root, types] of Object.entries(library)) for (const [suffix, list] of Object.entries(types)) for (const [f, g] of list) {
-      const [base, bass] = suffix.split('/'), quality = qualities.find(x => x.suffix === base)!
-      expect(harmonyProblems(frets(f), NOTES.indexOf(root), quality, bass ? NOTES.indexOf(bass) : undefined), `${root}${suffix} ${f}`).toEqual([])
+      const rootless = suffix.endsWith(ROOTLESS), [base, bass] = suffix.replace(ROOTLESS, '').split('/'), quality = qualities.find(x => x.suffix === base)!
+      expect(harmonyProblems(frets(f), NOTES.indexOf(root), rootless ? withoutRoot(quality) : quality, bass ? NOTES.indexOf(bass) : undefined), `${root}${suffix} ${f}`).toEqual([])
       expect(playabilityProblems({ frets: frets(f), fingers: fingers(g) }), `${root}${suffix} ${f}`).toEqual([])
       n++
     }
-    expect(n).toBeGreaterThan(3000)
+    expect(n).toBeGreaterThan(3800)
   })
   it.each([['C', 'major', 'x-3-2-0-1-0'], ['G', 'major', '3-2-0-0-0-3'], ['D', 'major', 'x-x-0-2-3-2'], ['A', 'minor', 'x-0-2-2-1-0'], ['E', 'minor', '0-2-2-0-0-0'], ['F', 'major', '1-3-3-2-1-1'], ['B', '7', 'x-2-1-2-0-2']])(
     'includes the everyday %s %s shape', (root, suffix, code) => expect(library[root][suffix].map(v => v[0])).toContain(code))

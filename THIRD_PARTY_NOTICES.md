@@ -1,6 +1,6 @@
 # Third-party data
 
-`public/chords.json` is derived from [tombatossals/chords-db](https://github.com/tombatossals/chords-db), commit `df06fa7b425cf5fd29485ff6591236b3557e3fac`. `scripts/build-chords.ts` removes voicings that fail this project's checks and changes the format. The shapes were written by hand by the project's contributors and submitted under its license; the repository names no other source for them.
+`public/chords.json` is derived from [tombatossals/chords-db](https://github.com/tombatossals/chords-db), commit `df06fa7b425cf5fd29485ff6591236b3557e3fac`. `scripts/build-chords.ts` removes voicings that fail this project's checks, changes the format, and adds this project's own movable jazz shapes from `scripts/jazz-shapes.ts`. The shapes were written by hand by the project's contributors and submitted under its license; the repository names no other source for them.
 
 MIT License
 

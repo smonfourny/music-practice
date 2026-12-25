@@ -36,7 +36,7 @@ npm run test:e2e                      # browser test of the build; needs Playwri
 | `worker/` | API, Google sign-in, sessions |
 | `src/` | The app. `store.tsx` holds the data, `metronome.ts` the audio engine |
 | `migrations/` | D1 schema |
-| `scripts/build-chords.ts` | Rebuilds `public/chords.json` from chords-db |
+| `scripts/build-chords.ts` | Rebuilds `public/chords.json` from chords-db and the shapes in `scripts/jazz-shapes.ts` |
 
 ## Deploy
 

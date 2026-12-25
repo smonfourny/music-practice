@@ -30,6 +30,9 @@ export const qualities: Quality[] = [
   q('mmaj7', 'm(maj7)', 'minor major 7th', [0, 3, 7, 11], [7]), q('mmaj7b5', 'm(maj7)♭5', 'minor major 7th flat 5', [0, 3, 6, 11]),
   q('mmaj9', 'm(maj9)', 'minor major 9th', [0, 2, 3, 7, 11], [7]), q('mmaj11', 'm(maj11)', 'minor major 11th', [0, 2, 3, 5, 7, 11], [2, 7]),
   q('alt', '(♭5)', 'major flat 5', [0, 4, 6]),
+  q('m13', 'm13', 'minor 13th', [0, 2, 3, 5, 7, 9, 10], [2, 5, 7]), q('9sus4', '9sus4', '9th suspended 4th', [0, 2, 5, 7, 10], [7]), q('13sus4', '13sus4', '13th suspended 4th', [0, 2, 5, 7, 9, 10], [2, 7]),
+  q('7b13', '7♭13', '7th flat 13', [0, 4, 7, 8, 10], [7]), q('13b9', '13♭9', '13th flat 9', [0, 1, 4, 7, 9, 10], [7]), q('7#11', '7♯11', '7th sharp 11', [0, 4, 6, 7, 10], [7]),
+  q('7b9b13', '7♭9♭13', '7th flat 9 flat 13', [0, 1, 4, 8, 10]), q('7#9b13', '7♯9♭13', '7th sharp 9 flat 13', [0, 3, 4, 8, 10]), q('maj7#11', 'maj7♯11', 'major 7th sharp 11', [0, 4, 6, 7, 11], [7]),
 ]
 
 export const midi = (frets: number[]) => frets.flatMap((f, s) => (f < 0 ? [] : [OPEN_STRINGS[s] + f]))
@@ -114,17 +117,70 @@ export function identify(frets: number[]): string[] {
   return found.sort((a, b) => a.score - b.score).slice(0, 4).map(f => f.label)
 }
 
+/** Rootless voicings are filed apart, because the bass player has the root: their lowest note does not make a slash chord. */
+export const ROOTLESS = '_rootless'
+/** The same type without its root, for checking a rootless voicing. */
+export const withoutRoot = (x: Quality): Quality => ({ ...x, tones: x.tones.filter(t => t) })
+
+/** What a stored voicing is, by the notes that sound. chords-db files many inversions under the plain name. */
+export function describe(root: string, suffix: string, frets: number[]) {
+  const rootless = suffix.endsWith(ROOTLESS), base = rootless ? suffix.slice(0, -ROOTLESS.length) : suffix.split('/')[0]
+  const bass = NOTES[pc(Math.min(...midi(frets)))]
+  return { base, bass, rootless, label: rootless ? chordLabel(root, base) + ' (rootless)' : chordLabel(root, bass === root ? base : `${base}/${bass}`) }
+}
+export type Library = Record<string, Record<string, [string, string][]>>
+export type Found = Voicing & ReturnType<typeof describe> & { ref: string; root: string }
+const parsed = new WeakMap<Library, Found[]>()
+/** Every voicing in the library, once each. */
+export function allVoicings(library: Library): Found[] {
+  let list = parsed.get(library)
+  if (!list) {
+    const seen = new Set<string>()
+    list = Object.entries(library).flatMap(([root, types]) => Object.entries(types).flatMap(([suffix, shapes]) => shapes.flatMap(([code, fingers]) => {
+      const frets = code.split('-').map(f => (f === 'x' ? -1 : Number(f))), d = describe(root, suffix, frets), key = `${d.label} ${root} ${code}`
+      if (seen.has(key)) return []
+      seen.add(key)
+      return [{ ...d, root, ref: voicingRef(root, suffix, frets), frets, fingers: [...fingers].map(Number) }]
+    })))
+    parsed.set(library, list)
+  }
+  return list
+}
+
+export const shapeKinds = ['all', 'shell', 'grip', 'rootless'] as const
+export type ShapeKind = (typeof shapeKinds)[number]
+/**
+ * Shell: root in the bass, then only the third and the sixth or seventh, plus a flat fifth where the type needs it.
+ * Grip: a movable chord of four notes or more with nothing doubled, as jazz players voice them.
+ */
+export function isKind(v: Found, kind: ShapeKind): boolean {
+  if (kind === 'all') return !v.rootless
+  if (kind === 'rootless' || v.rootless) return kind === 'rootless' && v.rootless
+  const notes = midi(v.frets).map(n => pc(n - NOTES.indexOf(v.root))), once = new Set(notes).size === notes.length, type = qualities.find(x => x.suffix === v.base)!
+  if (!once) return false
+  if (kind === 'grip') return notes.length >= 4 && !v.frets.includes(0)
+  const has = (...tones: number[]) => tones.some(t => notes.includes(t)), fifth = type.tones.includes(6) && !type.tones.includes(7)
+  return v.bass === v.root && has(3, 4) && has(9, 10, 11) && notes.length === (fifth ? 4 : 3) && (!fifth || has(6))
+}
+/** Groups for the menu of types. */
+export function typeGroup({ suffix, label }: Quality) {
+  if (/b5|#5|b9|#9|#11|b13|aug./.test(suffix) && suffix !== 'm7b5') return 'Altered'
+  if (/add/.test(suffix)) return 'Triads and simple chords'
+  if (/9|11|13/.test(label) && !/^m?69$/.test(suffix)) return 'Extended'
+  return /6|7/.test(label) ? 'Sixths and sevenths' : 'Triads and simple chords'
+}
+export const typeGroups = ['Triads and simple chords', 'Sixths and sevenths', 'Extended', 'Altered']
+
 const plain = (s: string) => s.replace(/♯/g, '#').replace(/♭/g, 'b').replace(/[\s()]/g, '')
 const SAME: Record<string, string> = { Db: 'C#', 'D#': 'Eb', Gb: 'F#', 'G#': 'Ab', 'A#': 'Bb' }
-const COMMON = [['C', 'major'], ['G', 'major'], ['D', 'major'], ['A', 'major'], ['E', 'major'], ['A', 'minor'], ['E', 'minor'], ['D', 'minor'], ['F', 'major'], ['B', 'minor']]
-/** Finds chords by typed name: every match by its first voicing, but all voicings of an exact one. An empty query gives common chords. */
-export function searchChords(library: Record<string, Record<string, unknown[]>>, query: string, max = 12): { root: string; suffix: string; index: number }[] {
-  const typed = plain(query)
-  if (!typed) return COMMON.filter(([r, s]) => library[r]?.[s]?.length).map(([root, suffix]) => ({ root, suffix, index: 0 }))
-  const name = (typed[0].toUpperCase() + typed.slice(1)).replace(/^([A-G][#b])/, r => SAME[r] ?? r).replace(/maj$/, '')
-  const found = Object.entries(library).flatMap(([root, types]) => Object.keys(types).map(suffix => ({ root, suffix, label: plain(chordLabel(root, suffix)) })))
-    .filter(c => c.label.startsWith(name)).sort((a, b) => a.label.length - b.label.length)
-  return found.flatMap(({ root, suffix, label }) => (label === name ? library[root][suffix].map((_, index) => ({ root, suffix, index })) : [{ root, suffix, index: 0 }])).slice(0, max)
+const COMMON = ['C', 'G', 'D', 'A', 'E', 'Am', 'Em', 'Dm', 'F', 'Bm']
+/** Finds chords by typed name: all voicings of an exact match, then one of each longer name. An empty query gives common chords. */
+export function searchChords(library: Library, query: string, max = 12): Found[] {
+  const all = allVoicings(library), typed = plain(query)
+  if (!typed) return COMMON.flatMap(l => all.find(v => v.label === l) ?? [])
+  const name = (typed[0].toUpperCase() + typed.slice(1)).replace(/^([A-G][#b])/, r => SAME[r] ?? r).replace(/maj$/, ''), firsts = new Set<string>()
+  return all.map(v => ({ v, label: plain(v.label) })).filter(x => x.label.startsWith(name)).sort((a, b) => a.label.length - b.label.length)
+    .filter(({ label }) => { if (label === name) return true; if (firsts.has(label)) return false; firsts.add(label); return true }).slice(0, max).map(x => x.v)
 }
 /** The next chord to change to: any but the one that is held now. */
 export const nextChord = (count: number, current: number, random: () => number = Math.random) => (count < 2 ? 0 : (current + 1 + Math.floor(random() * (count - 1))) % count)

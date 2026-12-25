@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Heart, Play, Plus } from 'lucide-react'
-import { chordLabel, identify, midi, nextChord, NOTES, parseRef, playabilityProblems, qualities, searchChords, voicingRef, type Voicing } from '../shared/chords'
+import { allVoicings, chordLabel, describe, identify, isKind, midi, nextChord, NOTES, parseRef, playabilityProblems, qualities, searchChords, shapeKinds, typeGroup, typeGroups, type Library, type ShapeKind, type Voicing } from '../shared/chords'
 import { isChordWork, type CustomChord, type Exercise } from '../shared/domain'
 import { metronome, useMetronome } from './metronome'
 import { MiniMetronome } from './metronome-view'
 import { exerciseInput, newId, useStore } from './store'
 import { ConfirmButton, Dialog, PageHead, Panel, plural } from './ui'
 
-type Library = Record<string, Record<string, [string, string][]>>
 let loading: Promise<Library> | undefined
 const loadLibrary = () => (loading ??= fetch('/chords.json').then(r => { if (!r.ok) throw new Error(); return r.json() as Promise<Library> }).catch(e => { loading = undefined; throw e }))
 function useLibrary() {
@@ -23,7 +22,7 @@ function resolve(ref: string, library: Library | null, custom: CustomChord[]): N
   const p = parseRef(ref)
   if (!p || p.frets.length !== 6) return null
   const code = p.frets.map(f => (f < 0 ? 'x' : f)).join('-'), found = library?.[p.root]?.[p.suffix]?.find(v => v[0] === code)
-  return { ref, label: chordLabel(p.root, p.suffix), frets: p.frets, fingers: found ? [...found[1]].map(Number) : [0, 0, 0, 0, 0, 0] }
+  return { ref, label: describe(p.root, p.suffix, p.frets).label, frets: p.frets, fingers: found ? [...found[1]].map(Number) : [0, 0, 0, 0, 0, 0] }
 }
 
 async function strum(frets: number[]) {
@@ -62,11 +61,6 @@ export function ChordStrip({ refs, onRemove }: { refs: string[]; onRemove?: (ref
   return <div className="chord-strip">{list.map(c => <figure key={c.ref}><button className="chord-play" aria-label={`Play ${c.label}`} onClick={() => void strum(c.frets)}><ChordDiagram {...c} /></button><figcaption>{c.label}{onRemove && <button className="subtle flush" aria-label={`Unlink ${c.label}`} onClick={() => onRemove(c.ref)}>Remove</button>}</figcaption></figure>)}</div>
 }
 
-const fromLibrary = (library: Library, root: string, suffix: string, index: number): Named => {
-  const [code, fingers] = library[root][suffix][index], frets = code.split('-').map(f => (f === 'x' ? -1 : Number(f)))
-  return { ref: voicingRef(root, suffix, frets), label: chordLabel(root, suffix), frets, fingers: [...fingers].map(Number) }
-}
-
 /** Moves a voicing into the set that is being learned, on to the learned ones, or out of both. */
 function StatusButtons({ chord: { ref, label } }: { chord: Named }) {
   const { data, setChordStatus } = useStore(), status = data.chordStatus[ref]
@@ -78,7 +72,7 @@ function StatusButtons({ chord: { ref, label } }: { chord: Named }) {
 
 function AddChordsDialog({ onClose }: { onClose: () => void }) {
   const { data } = useStore(), { library, failed } = useLibrary(), [query, setQuery] = useState('')
-  const list = useMemo(() => (library ? searchChords(library, query).map(f => fromLibrary(library, f.root, f.suffix, f.index)) : []), [library, query])
+  const list = useMemo(() => (library ? searchChords(library, query) : []), [library, query])
   const own = data.customChords.filter(c => query && c.name.toLowerCase().startsWith(query.trim().toLowerCase())).flatMap(c => resolve(customRef(c.id), library, data.customChords) ?? [])
   return <Dialog title="Choose chords to learn" onClose={onClose}>
     <label>Chord name<input type="search" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="e.g. Bm7, F#, Cadd9" autoCapitalize="off" autoCorrect="off" spellCheck={false} /></label>
@@ -122,32 +116,43 @@ export function LearningChords({ exercise }: { exercise: Exercise }) {
     {adding && <AddChordsDialog onClose={() => setAdding(false)} />}</details>
 }
 
+const kindName: Record<ShapeKind, string> = { all: 'All, with the root', shell: 'Shells', grip: 'Jazz voicings', rootless: 'Rootless' }
+const kindHint: Record<Exclude<ShapeKind, 'all'>, string> = {
+  shell: 'The root, the third and the sixth or seventh, and nothing else. Half-diminished and diminished chords keep their flat fifth.',
+  grip: 'Four notes or more, none doubled and no open strings, so the shape moves to any key.',
+  rootless: 'For playing with a bassist, who has the root. The name is that of the whole chord, whatever note is lowest here.',
+}
+
 type Tab = 'learning' | 'learned' | 'browse' | 'favorites' | 'mine'
 export function ChordsPage() {
   const { data, favorite, saveExercise, say } = useStore(), { library, failed } = useLibrary()
-  const [root, setRoot] = useState('C'), [type, setType] = useState('major'), [bass, setBass] = useState(''), [tab, setTab] = useState<Tab>(() => (Object.values(data.chordStatus).includes('learning') ? 'learning' : 'browse'))
+  const [root, setRoot] = useState('C'), [type, setType] = useState('major'), [bass, setBass] = useState(''), [kind, setKind] = useState<ShapeKind>('all'), [tab, setTab] = useState<Tab>(() => (Object.values(data.chordStatus).includes('learning') ? 'learning' : 'browse'))
   const learning = useLearning(), [adding, setAdding] = useState(false)
   const [linking, setLinking] = useState<Named | null>(null), [editing, setEditing] = useState<CustomChord | 'new' | null>(null)
-  const types = library?.[root] ?? {}, suffix = bass && types[`${type}/${bass}`] ? `${type}/${bass}` : type
-  const basses = NOTES.filter(n => types[`${type}/${n}`])
+  // The types and basses to choose from are the ones that have a voicing of the chosen kind.
+  const ofKind = useMemo(() => (library ? allVoicings(library).filter(v => v.root === root && isKind(v, kind)) : []), [library, root, kind])
+  const ofType = ofKind.filter(v => v.base === type), basses = NOTES.filter(n => n !== root && ofType.some(v => v.bass === n))
+  const low = kind === 'rootless' ? 'any' : bass === 'any' || basses.includes(bass) ? bass : root
   const list: Named[] = useMemo(() => tab === 'browse'
-    ? (types[suffix] ?? []).map((_, i) => fromLibrary(library!, root, suffix, i))
-    : (tab === 'learning' || tab === 'learned' ? Object.keys(data.chordStatus).filter(r => data.chordStatus[r] === tab) : tab === 'favorites' ? data.favorites : data.customChords.map(c => customRef(c.id))).map(r => resolve(r, library, data.customChords)).filter(c => c !== null), [tab, library, root, suffix, data.favorites, data.customChords, data.chordStatus])
+    ? ofKind.filter(v => v.base === type && (low === 'any' || v.bass === low))
+    : (tab === 'learning' || tab === 'learned' ? Object.keys(data.chordStatus).filter(r => data.chordStatus[r] === tab) : tab === 'favorites' ? data.favorites : data.customChords.map(c => customRef(c.id))).map(r => resolve(r, library, data.customChords)).filter(c => c !== null), [tab, library, ofKind, type, low, data.favorites, data.customChords, data.chordStatus])
   return <><PageHead title="Chords" sub="Voicings from a hand-made database, each checked for right notes and a playable fingering."><button className="secondary" onClick={() => setAdding(true)}>Choose chords to learn</button><button className="primary" onClick={() => setEditing('new')}><Plus size={17} /> Custom voicing</button></PageHead>
     <div className="tabs" role="group" aria-label="Show">{([['learning', `Learning (${learning.length})`], ['learned', `Learned (${Object.values(data.chordStatus).filter(s => s === 'learned').length})`], ['browse', 'Browse'], ['favorites', `Favorites (${data.favorites.length})`], ['mine', `My voicings (${data.customChords.length})`]] as const).map(([k, l]) => <button key={k} aria-pressed={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
     {tab === 'browse' && <><div className="roots" role="group" aria-label="Root note">{NOTES.map(n => <button key={n} aria-pressed={root === n} className={root === n ? 'on' : ''} onClick={() => setRoot(n)}>{chordLabel(n, 'major')}</button>)}</div>
-      <div className="form-row"><label>Type<select value={type} onChange={e => setType(e.target.value)}>{qualities.filter(q => types[q.suffix] || q.suffix === type).map(q => <option key={q.suffix} value={q.suffix}>{chordLabel(root, q.suffix)} – {q.name}</option>)}</select></label>
-        <label>Bass note<select value={suffix.includes('/') ? bass : ''} disabled={!basses.length} onChange={e => setBass(e.target.value)}><option value="">Any</option>{basses.map(b => <option key={b} value={b}>{chordLabel(b, 'major')}</option>)}</select></label></div></>}
+      <div className="form-row"><label>Type<select value={type} onChange={e => setType(e.target.value)}>{typeGroups.map(g => { const some = qualities.filter(q => typeGroup(q) === g && (q.suffix === type || ofKind.some(v => v.base === q.suffix))); return some.length > 0 && <optgroup key={g} label={g}>{some.map(q => <option key={q.suffix} value={q.suffix}>{chordLabel(root, q.suffix)} – {q.name}</option>)}</optgroup> })}</select></label>
+        <label>Voicing<select value={kind} onChange={e => setKind(e.target.value as ShapeKind)}>{shapeKinds.map(k => <option key={k} value={k}>{kindName[k]}</option>)}</select></label>
+        <label>Bass note<select value={low} disabled={kind === 'rootless'} onChange={e => setBass(e.target.value)}>{kind === 'rootless' ? <option value="any">Left to the bass player</option> : <><option value={root}>{chordLabel(root, 'major')} (the root)</option>{basses.map(b => <option key={b} value={b}>{chordLabel(b, 'major')}, as in {chordLabel(root, `${type}/${b}`)}</option>)}{basses.length > 0 && <option value="any">Any bass note</option>}</>}</select></label></div>
+      {kind !== 'all' && <p className="hint">{kindHint[kind]}</p>}</>}
     {tab === 'learning' && learning.length > 1 && <Panel title="Practice changes" sub="Move between the chords you are learning, in time"><ChordChanges chords={learning} /><div className="pad"><MiniMetronome /></div></Panel>}
     {failed && <p className="notice">The chord library did not load. Check your connection and reload the page.</p>}
-    {library && !list.length && <Panel><p className="empty">{tab === 'browse' ? 'The database has no voicing of this chord that passes our checks.' : tab === 'learning' ? 'Choose the chords you are working on now. They show up whenever you practice chords.' : tab === 'learned' ? 'Chords you mark as learned are kept here.' : tab === 'favorites' ? 'Select the heart on a voicing to keep it here.' : 'Make a voicing of your own and it will show here.'}</p></Panel>}
+    {library && !list.length && <Panel><p className="empty">{tab === 'browse' ? ofType.length ? 'No voicing has that bass note.' : ofKind.length ? <>There is no voicing of this kind for {chordLabel(root, type)}. Try {[...new Set(ofKind.map(v => v.base))].slice(0, 12).map(b => <button key={b} className="tag button" onClick={() => setType(b)}>{chordLabel(root, b)}</button>)}</> : 'The library has no voicing of this kind.' : tab === 'learning' ? 'Choose the chords you are working on now. They show up whenever you practice chords.' : tab === 'learned' ? 'Chords you mark as learned are kept here.' : tab === 'favorites' ? 'Select the heart on a voicing to keep it here.' : 'Make a voicing of your own and it will show here.'}</p></Panel>}
     <div className="chord-grid">{list.map(c => {
       const own = data.customChords.find(x => customRef(x.id) === c.ref), loved = data.favorites.includes(c.ref)
       return <article className="chord-card" key={c.ref}><header><strong>{c.label}</strong><button className={'icon ' + (loved ? 'loved' : '')} aria-pressed={loved} aria-label={`Favorite ${c.label}`} onClick={() => void favorite(c.ref, !loved)}><Heart size={17} fill={loved ? 'currentColor' : 'none'} /></button></header>
         <ChordDiagram {...c} /><StatusButtons chord={c} />
         <footer><button className="icon" aria-label={`Play ${c.label}`} onClick={() => void strum(c.frets)}><Play size={16} /></button><button className="subtle flush" onClick={() => setLinking(c)}>Link to exercise</button>{own && <button className="subtle flush" onClick={() => setEditing(own)}>Edit</button>}</footer></article>
     })}</div>
-    <p className="hint">Numbers are fingers: 1 index to 4 little finger. Data from <a href="https://github.com/tombatossals/chords-db" target="_blank" rel="noreferrer">chords-db</a> (MIT).</p>
+    <p className="hint">Numbers are fingers: 1 index to 4 little finger. Data from <a href="https://github.com/tombatossals/chords-db" target="_blank" rel="noreferrer">chords-db</a> (MIT), with standard jazz shapes added for this app.</p>
     {linking && <Dialog title={`Link ${linking.label}`} onClose={() => setLinking(null)}><p>Choose the exercise that uses this voicing.</p><div className="pick-list">{data.exercises.filter(e => !e.archived).map(e => { const has = e.chords.includes(linking.ref); return <button key={e.id} className="secondary full" disabled={has || e.chords.length >= 40} onClick={async () => { if (await saveExercise(e.id, { ...exerciseInput(e), chords: [...e.chords, linking.ref] })) { say(`Linked to ${e.name}`); setLinking(null) } }}>{e.name}{has && ' (linked)'}</button> })}</div></Dialog>}
     {adding && <AddChordsDialog onClose={() => { setAdding(false); if (learning.length) setTab('learning') }} />}
     {editing && <CustomChordDialog chord={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}</>

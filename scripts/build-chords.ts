@@ -2,7 +2,8 @@
 // Usage: node scripts/build-chords.ts <path to chords-db/lib/guitar.json>
 // Source used: https://github.com/tombatossals/chords-db at df06fa7b425cf5fd29485ff6591236b3557e3fac (MIT, David Rubert)
 import { readFileSync, writeFileSync } from 'node:fs'
-import { harmonyProblems, midi, NOTES, playabilityProblems, qualities } from '../shared/chords.ts'
+import { harmonyProblems, midi, NOTES, playabilityProblems, qualities, ROOTLESS, withoutRoot } from '../shared/chords.ts'
+import { jazzShapes } from './jazz-shapes.ts'
 
 type Position = { frets: number[]; fingers: number[]; baseFret: number; midi: number[] }
 type Source = { chords: Record<string, { key: string; suffix: string; positions: Position[] }[]> }
@@ -38,9 +39,27 @@ for (const [key, chords] of Object.entries(source.chords)) {
     }
   }
 }
+// Our own movable shapes, in every key.
+let added = 0
+for (const { root: from, rootless, shapes } of jazzShapes) for (const [type, code, fingers] of shapes) {
+  const quality = qualities.find(x => x.suffix === type)!, written = code.split('-').map(f => (f === 'x' ? -1 : Number(f)))
+  const wrong = harmonyProblems(written, NOTES.indexOf(from), rootless ? withoutRoot(quality) : quality)
+  if (wrong.length) throw new Error(`${from}${type} ${code}: ${wrong}`)
+  let keys = 0
+  for (let up = 0; up < 12; up++) {
+    const root = NOTES[(NOTES.indexOf(from) + up) % 12]
+    // Each key once, at the lowest place on the neck where no string is open and a hand can hold it.
+    const frets = [up - 12, up].map(n => written.map(f => (f < 0 ? f : f + n))).find(f => f.every((x, i) => written[i] < 0 || x > 0) && !playabilityProblems({ frets: f, fingers: [...fingers].map(Number) }).length)
+    if (!frets) continue
+    keys++
+    const list = (out[root][rootless ? type + ROOTLESS : type] ??= []), shape = frets.map(f => (f < 0 ? 'x' : f)).join('-')
+    if (!list.some(v => v[0] === shape)) { list.push([shape, fingers]); added++ }
+  }
+  if (keys < 8) console.log(`Only ${keys} keys: ${from}${type} ${code}`)
+}
 // Lowest position first: open shapes are the ones to learn first.
 const position = (code: string) => Math.max(...code.split('-').map(f => Number(f) || 0))
 for (const types of Object.values(out)) for (const list of Object.values(types)) list.sort((a, b) => position(a[0]) - position(b[0]))
 writeFileSync('public/chords.json', JSON.stringify(out))
-console.log(`Kept ${kept} of ${total} voicings.`, rejected)
+console.log(`Kept ${kept} of ${total} voicings and added ${added} of our own.`, rejected)
 for (const root of NOTES) for (const x of qualities) if (!out[root][x.suffix]) console.log(`No voicing left: ${root} ${x.suffix}`)
