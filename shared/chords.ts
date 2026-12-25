@@ -89,6 +89,9 @@ export function playabilityProblems({ frets, fingers }: Voicing): string[] {
   return [...out]
 }
 
+/** Whether one finger lies across a string that must stay silent. Our own shapes avoid it; chords-db has some that need it. */
+export const barresMutedString = (frets: number[], fingers: number[]) => [1, 2, 3, 4].some(g => fingers.includes(g) && frets.slice(fingers.indexOf(g), fingers.lastIndexOf(g)).includes(-1))
+
 /** Stable name for a voicing, so favorites and links survive an update of the database. */
 export const voicingRef = (root: string, suffix: string, frets: number[]) => `${root}|${suffix}|${frets.map(f => (f < 0 ? 'x' : f)).join('-')}`
 /** Slash chords are written `major/G` and `minor/G`. */

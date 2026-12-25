@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { allVoicings, chordLabel, describe as describeChord, harmonyProblems, identify, isKind, midi, nextChord, NOTES, OPEN_STRINGS, playabilityProblems, qualities, ROOTLESS, searchChords, withoutRoot } from '../shared/chords'
+import { allVoicings, barresMutedString, chordLabel, describe as describeChord, harmonyProblems, identify, isKind, midi, nextChord, NOTES, OPEN_STRINGS, playabilityProblems, qualities, ROOTLESS, searchChords, withoutRoot } from '../shared/chords'
+import { jazzShapes } from '../scripts/jazz-shapes'
 import { readyMade, wholePieceSteps } from '../shared/domain'
 import { barsAreOpen, parseSteps, randomNotes, stagesOf } from '../src/steps'
 import { applyDrill, bpmAt, clickAt, defaultConfig, drillOf, drills, tapError, tapStats, tapTempo, type MetronomeConfig } from '../src/metronome'
@@ -35,6 +36,12 @@ describe('chord library', () => {
     // A doubled note, or an open string, is not a jazz grip, and a fifth is not part of a shell.
     expect(of('C', '7', 'grip').map(v => v.frets.join())).not.toContain('-1,3,2,3,1,0')
     expect(of('G', '7', 'shell').map(v => v.frets.join())).not.toContain('3,-1,3,4,3,-1')
+  })
+  it('fingers its own jazz shapes so that no finger lies across a muted string', () => {
+    expect(barresMutedString(frets('3-x-3-4-3-x'), fingers('101210'))).toBe(true)
+    for (const { root, shapes } of jazzShapes) for (const [type, code, hand] of shapes) expect(barresMutedString(frets(code), fingers(hand)), `${root}${type} ${code}`).toBe(false)
+    for (const [type, code, hand] of [['7', '3-x-3-4-3-x', '102430'], ['13b9', '3-x-3-4-5-4', '102343'], ['m13', '3-x-3-3-5-x', '102340'], ['13sus4', '3-x-3-5-5-x', '102340']]) expect(library.G[type], `G${type}`).toContainEqual([code, hand])
+    for (const root of NOTES) expect(library[root].m13.some(v => /^x-\d+-x-/.test(v[0])), `${root}m13 with its root on the 5th string`).toBe(true)
   })
   it('never changes to the chord that is already held', () => {
     for (const n of [2, 3, 7]) for (const r of [0, 0.5, 0.999]) for (let c = 0; c < n; c++) expect(nextChord(n, c, () => r)).not.toBe(c)

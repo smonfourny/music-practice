@@ -2,7 +2,7 @@
 // Usage: node scripts/build-chords.ts <path to chords-db/lib/guitar.json>
 // Source used: https://github.com/tombatossals/chords-db at df06fa7b425cf5fd29485ff6591236b3557e3fac (MIT, David Rubert)
 import { readFileSync, writeFileSync } from 'node:fs'
-import { harmonyProblems, midi, NOTES, playabilityProblems, qualities, ROOTLESS, withoutRoot } from '../shared/chords.ts'
+import { barresMutedString, harmonyProblems, midi, NOTES, playabilityProblems, qualities, ROOTLESS, withoutRoot } from '../shared/chords.ts'
 import { jazzShapes } from './jazz-shapes.ts'
 
 type Position = { frets: number[]; fingers: number[]; baseFret: number; midi: number[] }
@@ -45,6 +45,7 @@ for (const { root: from, rootless, shapes } of jazzShapes) for (const [type, cod
   const quality = qualities.find(x => x.suffix === type)!, written = code.split('-').map(f => (f === 'x' ? -1 : Number(f)))
   const wrong = harmonyProblems(written, NOTES.indexOf(from), rootless ? withoutRoot(quality) : quality)
   if (wrong.length) throw new Error(`${from}${type} ${code}: ${wrong}`)
+  if (barresMutedString(written, [...fingers].map(Number))) throw new Error(`${from}${type} ${code}: a barre covers a muted string`)
   let keys = 0
   for (let up = 0; up < 12; up++) {
     const root = NOTES[(NOTES.indexOf(from) + up) % 12]
