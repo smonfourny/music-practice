@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Minus, Play, Plus, Square } from 'lucide-react'
 import { accents, applyDrill, drillOf, drills, MAX_BPM, metronome, MIN_BPM, tapError, tapStats, tapTempo, useMetronome, type Accent, type MetronomeConfig, type Placement } from './metronome'
-import { barsAreOpen, isBars, parseSteps, stageLines, stagesOf, type Line } from './steps'
+import { barsAreOpen, isBars, parseSteps, stageLines, stagesOf, type Line, unbroken } from './steps'
 import { PageHead, Panel, useAwake, useKeys } from './ui'
 
 const accentName: Record<Accent, string> = { accent: 'accented', normal: 'normal', quiet: 'quiet', mute: 'muted' }
@@ -51,7 +51,7 @@ export function Runner({ exercise: e, keys }: { exercise: { steps: string; bpm?:
   const { stages, index, hold } = run, stage = stages[index], next = stages[index + 1], bar = Math.max(0, m.bar), prompts = stage.prompts
   return <div className="runner"><div className="runner-head"><span className="eyebrow">Stage {index + 1} of {stages.length}</span><span className="muted">{m.bar < 0 ? 'Count-in' : next && !hold ? `Bar ${Math.min(bar + 1, stage.bars)} of ${stage.bars}` : `Bar ${bar + 1}`} · {m.running ? m.bpm : stage.bpm} BPM</span></div>
     <h2 aria-live="polite">{stage.drill.name}</h2><p>{stage.text}</p>
-    {prompts.length > 0 && <div className="prompt"><strong>{prompts[bar % prompts.length]}</strong>{prompts.length > 1 && <span className="muted">Next bar: {prompts[(bar + (m.bar < 0 ? 0 : 1)) % prompts.length]}</span>}</div>}
+    {prompts.length > 0 && <div className="prompt"><strong>{unbroken(prompts[bar % prompts.length])}</strong>{prompts.length > 1 && <span className="muted">Next bar: {unbroken(prompts[(bar + (m.bar < 0 ? 0 : 1)) % prompts.length])}</span>}</div>}
     <p className="hint">{!next ? 'This is the last stage. It goes on until you stop.' : hold ? 'It stays on this stage until you let it go on.' : `Then: ${next.drill.name}${next.bpm !== stage.bpm ? ` at ${next.bpm} BPM` : ''}.`}</p>
     <div className="actions center"><button className="secondary" onClick={() => metronome.goTo(index - 1)} disabled={!index}>Back a stage</button><button className="secondary" onClick={() => metronome.goTo(index)}>Repeat</button>
       {next && <button className="secondary" aria-pressed={hold} onClick={() => metronome.holdStage(!hold)}>{hold ? 'Go on by itself' : 'Stay here'}</button>}{next && <button className="secondary" onClick={() => metronome.goTo(index + 1)}>Next stage</button>}

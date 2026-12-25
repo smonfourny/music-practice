@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { jazzExercises } from '../shared/jazz'
 import { exerciseSchema } from '../shared/schema'
-import { parseSteps, stagesOf } from '../src/steps'
+import { parseSteps, stagesOf, unbroken } from '../src/steps'
 
 const open: Record<string, number> = { 'low e': 40, a: 45, d: 50, g: 55, b: 59, 'high e': 64 }
 const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
@@ -19,6 +19,8 @@ describe('approach-note and enclosure exercises', () => {
       for (const s of stagesOf(e.steps, { bpm: e.bpm })) if (s.prompts.length) expect(s.bars % s.prompts.length, e.name).toBe(0)
     }
   })
+  it('wrap between strings, not between a string and its frets', () =>
+    expect(unbroken('C: D 10, then high E 7 6').split(' ')).toEqual(['C:', 'D\u00a010,', 'then', 'high\u00a0E\u00a07\u00a06']))
   it('approach every C7 chord tone from one fret below', () => {
     const slow = line('Approach notes on C7', 0), all = stages('Approach notes on C7')[0].prompts.flatMap(pitches)
     expect(slow).toEqual(['C D# E F#', 'G A A# B', 'C D# E F#', 'G A A# B', 'C A A# F#', 'G D# E B', 'C A A# F#', 'G D# E B'])

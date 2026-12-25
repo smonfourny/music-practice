@@ -28,6 +28,8 @@ export const parseSteps = (steps: string): Line[] => steps.split('\n').map(l => 
     return tag ? { text: [tag.drill.name, tag.up && `+${tag.up} BPM`].filter(Boolean).join(' '), tag } : { text }
   }) }
 })
+/** Keeps a string and its frets, such as "Low E 8 10", on one line when a prompt wraps. */
+export const unbroken = (prompt: string) => prompt.replace(/\b(low|high) (?=E\b)/gi, '$1\u00a0').replace(/ (?=\d)/g, '\u00a0')
 export const isBars = (l: Line) => l.label?.toLowerCase() === 'bars'
 /** The numbered lines that name a pattern. Their order is the order of the stages. */
 export const stageLines = (lines: Line[]) => lines.filter(l => !l.label && l.parts.some(p => p.tag))
