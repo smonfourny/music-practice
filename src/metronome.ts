@@ -103,13 +103,17 @@ const LOOKAHEAD = 0.2
 
 class Engine {
   state: State
-  /** Beat times in performance.now() ms, sounding or not, for the timing check. */
-  beatTimes: number[] = []
+  /** Recent beats, sounding or not, on the audio clock. */
+  private beats: number[] = []
+  /** How far the page's clock is ahead of the audio clock, in seconds, measured again and again. */
+  private leads: number[] = []
   private listeners = new Set<() => void>()
   private ctx?: AudioContext
   private out?: GainNode
   private timer?: ReturnType<typeof setInterval>
   private visuals = new Set<ReturnType<typeof setTimeout>>()
+  /** Clicks that were handed to the browser and may not have sounded yet. */
+  private queued: { osc: OscillatorNode; time: number }[] = []
   /** The settings from before a run, which come back when it stops. */
   private before?: MetronomeConfig
   private next = { time: 0, bar: 0, beat: 0, sub: 0 }
@@ -120,17 +124,28 @@ class Engine {
   private set(s: Partial<State>) { this.state = { ...this.state, ...s }; this.listeners.forEach(f => f()) }
 
   configure(change: Partial<MetronomeConfig>) {
-    const config = normalise({ ...this.state.config, ...change })
+    const old = this.state.config, config = normalise({ ...old, ...change })
     config.bpm = clampBpm(config.bpm)
+    if (config.subdivision !== old.subdivision) this.resubdivide(old, config.subdivision)
     this.set({ config, ...(!this.state.running && { bpm: config.bpm }) })
     if (this.out) this.out.gain.value = config.volume
     if (this.next.beat >= config.beats.length) Object.assign(this.next, { beat: 0, sub: 0, bar: this.next.bar + 1 })
-    if (this.next.sub >= config.subdivision) this.next.sub = 0
     // A new tempo restarts the ladder, so that the number on screen is what sounds.
     if (change.bpm !== undefined && this.next.bar > 0) this.next.bar = 0
     // During a run the pattern is the exercise's, so only a change of tempo is kept: it moves the stages that follow too.
     if (this.state.run) { this.shiftRun(change.bpm); return }
     try { localStorage.setItem(STORE, JSON.stringify(config)) } catch { /* Private browsing: the settings last until the page closes. */ }
+  }
+  /** Goes to the first click of the new subdivision that is not earlier than the one planned next, so the beat stays where it was. */
+  private resubdivide(old: MetronomeConfig, subdivision: number) {
+    const n = this.next, sub = Math.ceil((n.sub * subdivision) / old.subdivision)
+    n.time += (sub / subdivision - n.sub / old.subdivision) * (60 / bpmAt(old, n.bar))
+    n.sub = sub
+    if (sub === subdivision) this.nextBeat(old)
+  }
+  private nextBeat(c: MetronomeConfig) {
+    this.next.sub = 0
+    if (++this.next.beat >= c.beats.length) { this.next.beat = 0; this.next.bar++; this.nextStage() }
   }
   private shiftRun(bpm?: number) {
     const run = this.state.run
@@ -140,6 +155,11 @@ class Engine {
   }
   async context() {
     if (!this.ctx) {
+      // An iPhone's silent switch mutes web audio, unless the page says that sound is what it is for.
+      const { audioSession } = navigator as { audioSession?: { type: string } }
+      if (audioSession) audioSession.type = 'playback'
+      // A phone call or a locked screen can suspend the sound, and nothing else would bring it back.
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && this.state.running) void this.ctx?.resume().catch(() => {}) })
       this.ctx = new AudioContext({ latencyHint: 'interactive' })
       this.out = this.ctx.createGain()
       this.out.gain.value = this.state.config.volume
@@ -154,7 +174,7 @@ class Engine {
     const mine = ++this.starts, ctx = await this.context()
     if (mine !== this.starts) return
     this.next = { time: ctx.currentTime + 0.1, bar: -this.state.config.countInBars, beat: 0, sub: 0 }
-    this.beatTimes = []
+    this.beats = []; this.leads = []
     this.set({ running: true, beat: -1, bar: this.next.bar })
     // Browsers slow timers down in hidden tabs, so look further ahead there.
     this.timer = setInterval(() => this.schedule(document.hidden ? 1.5 : LOOKAHEAD), 25)
@@ -172,7 +192,7 @@ class Engine {
   }
   /** Which stage the scheduler is in. It is slightly ahead of what is heard and shown. */
   private playing = 0
-  private stageConfig = (s: RunStage) => ({ ...applyDrill(this.state.config, s.drill.set), bpm: s.bpm })
+  private stageConfig = (s: RunStage) => ({ ...applyDrill({ ...this.state.config, subdivision: (this.before ?? this.state.config).subdivision }, s.drill.set), bpm: s.bpm })
   goTo = (index: number) => { const run = this.state.run; if (run) this.startRun(run.stages, Math.max(0, Math.min(run.stages.length - 1, index))) }
   holdStage = (hold: boolean) => { const run = this.state.run; if (run) this.set({ run: { ...run, hold } }) }
   /** At the end of a bar: moves on when the stage has lasted long enough. */
@@ -188,6 +208,8 @@ class Engine {
     this.starts++
     if (this.state.run) { this.set({ run: null, config: this.before ?? this.state.config }) }
     clearInterval(this.timer)
+    for (const { osc, time } of this.queued) if (time > this.ctx!.currentTime) osc.disconnect()
+    this.queued = []
     this.visuals.forEach(clearTimeout); this.visuals.clear()
     this.set({ running: false, beat: -1, bpm: this.state.config.bpm, silent: false })
   }
@@ -197,22 +219,31 @@ class Engine {
 
   private schedule(ahead: number) {
     const ctx = this.ctx!
-    // After the computer slept, carry on from now instead of rushing through what was missed.
-    if (this.next.time < ctx.currentTime - 0.5) this.next.time = ctx.currentTime + 0.05
+    this.leads = [...this.leads.slice(-80), performance.now() / 1000 - ctx.currentTime]
+    this.queued = this.queued.filter(q => q.time > ctx.currentTime)
+    // After a short freeze the beat goes on where it would have been. After a long one, carry on from now.
+    if (this.next.time < ctx.currentTime - 5) this.next.time = ctx.currentTime + 0.05
     while (this.next.time < ctx.currentTime + ahead) {
       const { time, bar, beat, sub } = this.next, c = this.state.config, playing = this.playing
       const bpm = bpmAt(c, bar), click = clickAt(c, bar, beat, sub)
-      if (click) this.click(Math.max(time, ctx.currentTime), click)
+      // A click that is too late stays silent: played now, it would be off the beat.
+      if (click && time > ctx.currentTime - 0.005) this.click(Math.max(time, ctx.currentTime), click)
       if (!sub) {
         const delay = (time - ctx.currentTime + (ctx.outputLatency || 0)) * 1000
-        this.beatTimes.push(performance.now() + delay)
-        if (this.beatTimes.length > 64) this.beatTimes.shift()
+        this.beats.push(time)
+        if (this.beats.length > 64) this.beats.shift()
         const t = setTimeout(() => { this.visuals.delete(t); const run = this.state.run; this.set({ beat, bar, bpm, silent: !click, ...(run && run.index !== playing && { run: { ...run, index: playing } }) }) }, Math.max(0, delay))
         this.visuals.add(t)
       }
       this.next.time += 60 / bpm / c.subdivision
-      if (++this.next.sub >= c.subdivision) { this.next.sub = 0; if (++this.next.beat >= c.beats.length) { this.next.beat = 0; this.next.bar++; this.nextStage() } }
+      if (++this.next.sub >= c.subdivision) this.nextBeat(c)
     }
+  }
+  /** Beat times in performance.now() ms, sounding or not, for the timing check. */
+  get beatTimes() {
+    // The audio clock moves in small jumps, so one reading can lag by several ms. The smallest lead is the one read right after a jump.
+    const lead = Math.min(...this.leads) + (this.ctx?.outputLatency || 0)
+    return this.beats.map(t => (t + lead) * 1000)
   }
   private click(time: number, kind: 'accent' | 'normal' | 'quiet') {
     const ctx = this.ctx!, osc = ctx.createOscillator(), gain = ctx.createGain()
@@ -221,10 +252,13 @@ class Engine {
     gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05)
     osc.connect(gain).connect(this.out!)
     osc.start(time); osc.stop(time + 0.06)
+    this.queued.push({ osc, time })
   }
   /** Cues that need no look at the screen: `soon` before a change, `rest` when a block ends, `go` when one begins. */
   async cue(kind: 'soon' | 'rest' | 'go') {
-    const ctx = await this.context()
+    const asked = performance.now(), ctx = await this.context()
+    // After a reload, sound waits for a touch. A cue from before that touch means nothing any more.
+    if (performance.now() - asked > 1000) return
     for (const [i, f] of { soon: [659], rest: [880, 659], go: [659, 880] }[kind].entries()) {
       const osc = ctx.createOscillator(), gain = ctx.createGain(), t = ctx.currentTime + i * 0.18
       osc.frequency.value = f

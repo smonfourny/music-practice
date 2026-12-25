@@ -38,6 +38,8 @@ export function RatingPicker({ label, value, onChange }: { label: string; value?
 /** Asks for a second click instead of opening a dialog. */
 export function ConfirmButton({ children, confirm, onConfirm, className = 'subtle danger' }: { children: ReactNode; confirm: string; onConfirm: () => void; className?: string }) {
   const [asking, setAsking] = useState(false)
+  // Touching elsewhere does not blur a button on an iPhone, and a question that stays open could be answered by accident.
+  useEffect(() => { if (!asking) return; const t = setTimeout(() => setAsking(false), 5000); return () => clearTimeout(t) }, [asking])
   return <button type="button" className={className} onBlur={() => setAsking(false)} onClick={() => (asking ? onConfirm() : setAsking(true))}>{asking ? confirm : children}</button>
 }
 
@@ -79,7 +81,9 @@ export function useKeys(on: { forward: () => void; back: () => void; space?: () 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const at = e.target instanceof Element ? e.target : document.body
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || at.closest('input, textarea, select, dialog')) return
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || at.closest('textarea, dialog')) return
+      // A menu or checkbox keeps the focus after it was used, and the pedal still has to work then.
+      if (at.closest('input, select') && !(/^Page/.test(e.key) && at.matches('select, [type=checkbox], [type=radio], [type=range]'))) return
       if (e.key === 'PageDown' || e.key === 'ArrowRight') on.forward()
       else if (e.key === 'PageUp' || e.key === 'ArrowLeft') on.back()
       else if (e.key === ' ') { if (!on.space || at.closest('button, a, summary')) return; on.space() }

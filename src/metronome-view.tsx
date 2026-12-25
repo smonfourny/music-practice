@@ -9,11 +9,12 @@ const accentName: Record<Accent, string> = { accent: 'accented', normal: 'normal
 function TempoRow() {
   const { config } = useMetronome(), taps = useRef<number[]>([])
   const step = (n: number) => metronome.configure({ bpm: config.bpm + n })
+  const tap = (at: number) => { taps.current = [...taps.current.slice(-8), at]; const bpm = tapTempo(taps.current); if (bpm) metronome.configure({ bpm }) }
   return <div className="tempo-row">
     <button className="icon ring" aria-label="Slower by 1" onClick={() => step(-1)}><Minus size={18} /></button>
     <input aria-label="Tempo in BPM" type="range" min={MIN_BPM} max={MAX_BPM} value={config.bpm} onChange={e => metronome.configure({ bpm: Number(e.target.value) })} />
     <button className="icon ring" aria-label="Faster by 1" onClick={() => step(1)}><Plus size={18} /></button>
-    <button className="secondary" onClick={() => { taps.current = [...taps.current.slice(-8), performance.now()]; const bpm = tapTempo(taps.current); if (bpm) metronome.configure({ bpm }) }}>Tap tempo</button>
+    <button className="secondary" onPointerDown={e => tap(e.timeStamp)} onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); tap(e.timeStamp) } }}>Tap tempo</button>
   </div>
 }
 
@@ -133,10 +134,10 @@ export function MetronomePage({ start }: { start?: number }) {
 function TimingCheck() {
   const m = useMetronome(), [errors, setErrors] = useState<number[]>([])
   useEffect(() => { if (m.running) setErrors([]) }, [m.running])
-  const tap = () => { const e = tapError(performance.now(), metronome.beatTimes); if (e !== null) setErrors(x => [...x.slice(-31), e]) }
+  const tap = (at: number) => { const e = tapError(at, metronome.beatTimes); if (e !== null) setErrors(x => [...x.slice(-31), e]) }
   const last = errors.at(-1), stats = tapStats(errors)
   return <Panel title="Timing check" sub="Tap along, silent beats included"><div className="metro-main">
-    <button className="secondary big wide tap" disabled={!m.running} onPointerDown={e => { e.preventDefault(); tap() }} onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); tap() } }}>{m.running ? 'Tap on each beat' : 'Start the metronome first'}</button>
+    <button className="secondary big wide tap" disabled={!m.running} onPointerDown={e => { e.preventDefault(); tap(e.timeStamp) }} onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); tap(e.timeStamp) } }}>{m.running ? 'Tap on each beat' : 'Start the metronome first'}</button>
     <svg className="timing" viewBox="-160 0 320 36" role="img" aria-label="Recent taps, from early on the left to late on the right"><line x1="-150" x2="150" y1="18" y2="18" /><line x1="0" x2="0" y1="4" y2="32" className="zero" />{errors.slice(-12).map((e, i, a) => <circle key={i} cx={Math.max(-150, Math.min(150, e))} cy="18" r="5" opacity={(i + 1) / a.length} />)}</svg>
     <p className="hint center">{stats && last !== undefined ? <>Last tap {Math.abs(Math.round(last))} ms {last < 0 ? 'early' : 'late'}. {errors.length >= 8 && <>Steadiness: ±{stats.spread} ms.</>}</> : 'Early taps show on the left, late ones on the right.'}</p>
     <p className="hint center">Wireless headphones add a delay, so trust the steadiness figure more than early or late.</p>

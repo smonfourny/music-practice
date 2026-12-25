@@ -45,7 +45,7 @@ function App() {
     <aside className={menu ? 'sidebar open' : 'sidebar'} id="menu"><Brand /><nav aria-label="Main">{nav.map(([path, name, Icon]) => <a key={path} href={'#/' + path} className="nav" aria-current={page === path ? 'page' : undefined}><Icon size={19} />{name}</a>)}</nav></aside>
     {menu && <button className="scrim" aria-label="Close menu" onClick={() => setMenu(false)} />}
     <div className="main"><header className="top"><button className="icon mobile-only" aria-label={menu ? 'Close menu' : 'Open menu'} aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button><span className="mobile-only top-name">Practice Room</span>
-      <div className="actions end">{m.running && page !== 'metronome' && <button className="secondary" onClick={metronome.stop} aria-label="Stop the metronome"><Square size={14} /> {m.bpm} BPM</button>}<button className="primary" onClick={() => setLogging(true)}><Plus size={18} /> Log practice</button></div></header>
+      <div className="actions end">{m.running && page !== 'metronome' && <button className="secondary stop" onClick={metronome.stop} aria-label={`Stop the metronome, ${m.bpm} BPM`}><Square size={14} /> {m.bpm} BPM</button>}<button className="primary" onClick={() => setLogging(true)}><Plus size={18} /> Log practice</button></div></header>
       <main className="content" id="main" tabIndex={-1}><Page route={route} /></main></div>
     <div className="toasts" role="status">{toast && <div className={toast.error ? 'toast error' : 'toast'}>{toast.text}<button className="icon" aria-label="Dismiss" onClick={dismiss}><X size={15} /></button></div>}</div>
     {logging && <LogDialog onClose={() => setLogging(false)} />}</div>
@@ -73,4 +73,6 @@ function Root() {
   if (state instanceof Error) return <main className="sign-in"><div className="sign-card"><h1>Practice Room did not load</h1><p>{state.message}</p><button className="primary" onClick={load}>Try again</button></div></main>
   return <StoreProvider initial={state} onSignedOut={signedOut}><App /></StoreProvider>
 }
-createRoot(document.getElementById('root')!).render(<Root />)
+// Cookies and sign-in need https. The browser remembers that after the first visit: see public/_headers.
+if (location.protocol === 'http:' && location.hostname !== 'localhost') location.protocol = 'https:'
+else createRoot(document.getElementById('root')!).render(<Root />)

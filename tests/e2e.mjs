@@ -378,6 +378,22 @@ try {
       assert(wide <= 0, `${p} is ${wide}px too wide on a phone`)
       await shot(phone, 'phone-' + p)
     }
+    // While the metronome runs an exercise, everything the player needs is on the first screen, upright and sideways.
+    await go(phone, 'session'); await phone.getByLabel(/Start the metronome for me/).check(); await phone.getByRole('button', { name: 'Start', exact: true }).click()
+    await phone.getByRole('button', { name: 'Begin' }).click(); await phone.getByRole('button', { name: /^Stop the metronome, / }).waitFor()
+    for (const size of [phone.viewportSize(), { width: 320, height: 568 }, { width: 844, height: 390 }]) {
+      await phone.setViewportSize(size); await phone.evaluate(() => scrollTo(0, 0))
+      for (const x of [phone.getByRole('timer'), ...[/^Next/, 'Pause', /^Mark hard spot/, /^Stop the metronome, /, 'Log practice'].map(name => phone.getByRole('button', { name }).last())]) {
+        const box = await x.boundingBox()
+        assert(box.y >= 0 && box.x >= 0 && box.y + box.height <= size.height && box.x + box.width <= size.width, `${x} is off a ${size.width} by ${size.height} screen: ${JSON.stringify(box)}`)
+      }
+      const [prompt, next] = await Promise.all([phone.locator('.prompt'), phone.getByRole('button', { name: /^Next exercise/ })].map(x => x.boundingBox()))
+      assert(prompt.y + prompt.height <= next.y, `the buttons cover what to play on a ${size.width} by ${size.height} screen: ${prompt.y + prompt.height} > ${next.y}`)
+      if (shots) await phone.screenshot({ path: join(shots, `phone-playing-${size.width}.png`) })
+    }
+    await phone.setViewportSize(devices['iPhone 13'].viewport)
+    await phone.getByRole('button', { name: /End session/ }).click(); await phone.getByRole('button', { name: /rate what|now\?/ }).click()
+    await phone.getByRole('button', { name: /Start timed session|Discard/ }).first().waitFor()
     await phone.getByRole('button', { name: 'Open menu' }).click()
     await phone.getByRole('link', { name: 'Calendar' }).click()
     await phone.getByRole('heading', { name: 'Calendar' }).waitFor()

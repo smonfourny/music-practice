@@ -54,4 +54,5 @@ npm run db:remote
 - Every query is scoped to the signed-in user, and the foreign keys include the user, so a row cannot refer to someone else's data. `tests/api.test.ts` checks both.
 - Writes from other sites are refused, all input is validated, and a strict Content-Security-Policy applies.
 - One account can make 3,000 changes a day, to protect the free D1 quota. On the free plans, going over a quota causes errors until the next day, not charges.
+- Server time: 77 live requests on December 25, 2026 used 3.4 ms of CPU at the median and 11.9 ms at most, and none failed. The free limit is 10 ms, and Cloudflare tolerates occasional overruns. Later figures are in Cloudflare's Workers analytics; look for `exceededCpu`.
 - The app needs a connection. A failed save says so and keeps what you typed.
