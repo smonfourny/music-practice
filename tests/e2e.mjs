@@ -128,7 +128,11 @@ try {
     }
   })
   const stored = change => page.evaluate(c => { const s = JSON.parse(localStorage['practice-room-session']); localStorage['practice-room-session'] = JSON.stringify({ ...s, ...c, ...(c.left && { spent: s.blocks[s.index].seconds - c.left }) }) }, change)
+  const logCount = () => page.evaluate(async () => (await (await fetch('/api/logs')).json()).logs.length)
+  const until = async n => { for (let i = 0; i < 40 && await logCount() !== n; i++) await page.waitForTimeout(100); assert.equal(await logCount(), n) }
+  let atStart = 0
   await step('a session waits between exercises and needs only one key', async () => {
+    atStart = await logCount()
     await go(page, 'today'); await page.getByRole('button', { name: /Start timed session/ }).click()
     await page.getByLabel(/Start the metronome for me/).check()
     await shot(page, 'session-setup')
@@ -159,10 +163,11 @@ try {
     await page.getByRole('button', { name: /End session/ }).click(); await page.getByRole('button', { name: 'Stop and rate what you played?' }).click()
     await page.getByRole('heading', { name: 'How did it go?' }).waitFor()
     assert.equal(await page.getByRole('group', { name: 'By the end' }).count(), 2)
+    // Both are saved already, before anything is rated.
+    await until(atStart + 2)
     await page.getByRole('group', { name: 'By the end' }).first().getByRole('button', { name: 'Solid' }).click()
     await page.getByText('Tempo and notes').first().click(); await page.getByLabel('What to work on next time').first().fill('Lighter left hand')
     await shot(page, 'session-review')
-    const count = () => page.evaluate(async () => (await (await fetch('/api/logs')).json()).logs.length), before = await count()
     // The second entry fails once.
     let calls = 0
     await page.route('**/api/logs/*', r => (++calls === 2 ? r.abort() : r.continue()))
@@ -170,7 +175,7 @@ try {
     await page.getByRole('button', { name: 'Save session' }).click()
     await page.getByRole('button', { name: /Start timed session/ }).waitFor()
     await page.unroute('**/api/logs/*')
-    assert.equal(await count(), before + 2)
+    assert.equal(await logCount(), atStart + 2)
     await go(page, 'progress'); await page.getByText('Lighter left hand').waitFor()
     await shot(page, 'progress')
   })
@@ -186,15 +191,39 @@ try {
     const ben = await open(users[1]); await go(ben, 'progress'); await ben.getByRole('heading', { name: 'Journal' }).waitFor()
     assert.equal(await ben.getByText(/AI|Practice review/).count(), 0); await ben.context().close()
   })
+  await step('an exercise is checked off as soon as it is done, and counts once', async () => {
+    const ids = ['one', 'two'], before = await logCount(), user = await page.evaluate(async () => (await (await fetch('/api/data')).json()).user.email)
+    const read = id => page.evaluate(async id => { const [{ exercises }, { logs }] = await Promise.all(['data', 'logs'].map(x => fetch('/api/' + x).then(r => r.json()))); return { e: exercises.find(e => e.id === id), logs: logs.filter(l => l.exerciseId === id) } }, id)
+    await page.evaluate(async () => { for (const id of ['one', 'two']) await fetch('/api/exercises/' + id, { method: 'PUT', body: JSON.stringify({ name: 'Check ' + id, category: 'scales', mode: 'spaced', minutes: 5, startDue: '2026-01-01' }) }) })
+    // A session that began before this existed: the first exercise is already over, and the second one is running.
+    await page.evaluate(([user, ids]) => { localStorage['practice-room-session'] = JSON.stringify({ user, started: Date.now(), blocks: ids.map(exerciseId => ({ kind: 'work', exerciseId, seconds: 300, part: 1, parts: 1 })), index: 1, spent: 100, since: null, hold: true, waiting: false, click: false, reviewing: false, practised: { one: 300 }, first: {}, end: {}, logged: [], drilled: {}, marks: {}, parts: {}, spots: [] }) }, [user, ids])
+    await page.route('**/api/logs/*', r => r.abort()); await go(page, 'session'); await page.reload(); await page.getByText('Saving…').waitFor(); await page.getByText('1 of 2 done').waitFor()
+    await page.unroute('**/api/logs/*'); await page.reload(); await until(before + 1); await shot(page, 'session-checked')
+    assert.equal((await read('one')).logs[0].minutes, 5)
+    await go(page, 'today'); await page.getByRole('button', { name: 'Check one is done' }).waitFor()
+    await page.locator('.agenda li', { hasText: 'Check one' }).getByRole('button', { name: 'Solid' }).click(); await page.getByText(/^Solid\. Next session/).first().waitFor()
+    await page.getByRole('button', { name: 'Resume session' }).click(); await page.getByRole('button', { name: 'Resume', exact: true }).waitFor(); assert.equal(await logCount(), before + 1)
+    await page.getByRole('button', { name: 'Next' }).click(); await page.getByRole('heading', { name: 'How did it go?' }).waitFor(); await until(before + 2)
+    // New exercises have no first try to compare with, also when they are already saved.
+    assert.equal(await page.getByRole('group', { name: 'First try, cold' }).count(), 0)
+    await page.reload(); await page.getByRole('group', { name: 'By the end' }).nth(1).getByRole('button', { name: 'Comfortable' }).click()
+    await page.getByRole('button', { name: 'Save session' }).click(); await page.getByRole('button', { name: /Start timed session/ }).waitFor()
+    const [one, two] = [await read('one'), await read('two')]
+    assert.deepEqual([one.logs.length, one.logs[0].rating, one.logs[0].minutes, one.e.schedule.step], [1, 'solid', 5, 1])
+    assert.deepEqual([two.logs.length, two.logs[0].rating, two.logs[0].minutes, two.e.schedule.step], [1, 'comfortable', 2, 1])
+    await page.evaluate(async () => { for (const id of ['one', 'two']) { const { schedule, id: _, ...e } = (await (await fetch('/api/data')).json()).exercises.find(e => e.id === id); await fetch('/api/exercises/' + id, { method: 'PUT', body: JSON.stringify({ ...e, archived: true }) }) } })
+    await page.reload()
+  })
   await step('a session can also run by itself', async () => {
+    const before = await logCount()
     await go(page, 'today'); await page.getByRole('button', { name: /Start timed session/ }).click()
     await page.getByLabel(/Keep going/).check(); await page.getByRole('button', { name: 'Start', exact: true }).click()
     await stored({ left: 1, since: null }); await page.reload(); await page.getByRole('button', { name: 'Resume' }).click()
     await page.getByText('Short pause').waitFor()
     await page.keyboard.press('ArrowRight'); await page.getByText(/^2 of/).waitFor(); await page.getByRole('timer').waitFor()
     await page.getByRole('button', { name: /End session/ }).click(); await page.getByRole('button', { name: /rate what|now\?/ }).click()
-    await page.getByRole('button', { name: 'Discard' }).click(); await page.getByRole('button', { name: /Throw/ }).click()
-    await page.getByRole('button', { name: /Start timed session/ }).waitFor()
+    await until(before + 1); await page.getByRole('button', { name: 'Discard' }).click(); await page.getByRole('button', { name: /Throw/ }).click()
+    await page.getByRole('button', { name: /Start timed session/ }).waitFor(); assert.equal(await logCount(), before)
   })
   await step('a hard spot is marked while playing, named at the end, drilled, and scheduled', async () => {
     await page.evaluate(async () => {

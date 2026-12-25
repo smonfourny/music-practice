@@ -1,11 +1,13 @@
-// Guided and serial practice. The session lives in this browser until it ends; what was practised is saved to the account.
+// Guided and serial practice. The session lives in this browser until it ends. Each exercise is saved to the account as soon as
+// its last block is over, and the ratings at the end go into that same entry.
 import { useEffect, useRef, useState } from 'react'
-import { Flag, Pause, Play, Plus, SkipForward, X } from 'lucide-react'
+import { Check, Flag, Pause, Play, Plus, SkipForward, X } from 'lucide-react'
 import { agenda, buildSession, canVary, DEFAULT_MINUTES, drillDone, drillMark, drillNote, hardPart, inRotation, localDate, newDrill, plusDays, ratings, SERIAL_GOAL, serialMark, serialNext, variations, type Block, type Drill, type Exercise, type Rating } from '../shared/domain'
 import { ChordStrip, LearningChords } from './chords'
 import { applyDrill, metronome, useMetronome } from './metronome'
 import { MiniMetronome, runExercise, runKey, runLetter, Runner, Steps } from './metronome-view'
 import { go, useStore, useToday } from './store'
+import type { LogInput } from '../shared/schema'
 import { scaleKey, scaleLetter } from './scale-keys'
 import { ExerciseScale } from './scales'
 import { DrillView } from './spot'
@@ -23,7 +25,10 @@ type Session = {
   click: boolean
   /** Playing is over. What is left is to rate it. */
   reviewing: boolean
-  practised: Record<string, number>; first: Record<string, Rating>; end: Record<string, Rating>; logged: string[]
+  /** A rating is null when it was taken back at the end. */
+  practised: Record<string, number>; first: Record<string, Rating | null>; end: Record<string, Rating | null>; logged: string[]
+  /** Exercises that had never been practised when this session saved them. Saving changes that, so it is kept here. */
+  fresh: string[]
   /** The hard-spot drill that is running now, and what earlier ones gave, by exercise. */
   drill?: Drill; drilled: Record<string, string[]>
   /** Hard spots marked while playing, then their names, by exercise. */
@@ -37,7 +42,7 @@ export function loadSession(user: string): Session | null {
     const found = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Session & { assessing?: string | null }) | null
     if (found?.user !== user) return null
     // Sessions that began before ratings moved to the end lack the newer fields.
-    const { assessing, ...s } = { ...{ started: Date.now(), hold: true, waiting: false, click: false, reviewing: false, end: {}, drilled: {}, marks: {}, parts: {}, spots: [] }, ...found }
+    const { assessing, ...s } = { ...{ started: Date.now(), hold: true, waiting: false, click: false, reviewing: false, end: {}, drilled: {}, marks: {}, parts: {}, spots: [], fresh: [] }, ...found }
     if (assessing) Object.assign(s, { index: s.index + 1, spent: 0, since: null, waiting: true })
     if (s.index >= s.blocks.length) s.reviewing = true
     return s
@@ -49,12 +54,51 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 /** What was played for long enough to log, or has a hard spot to name, and is not saved yet. */
 const unsaved = (s: Session) => Object.entries(s.practised).filter(([id, sec]) => (sec >= 30 || s.marks[id]) && !s.logged.includes(id))
 
+/** Depends only on the session and the exercise, so saving again changes the entry and never adds a second one. */
+const logId = (s: Session, id: string) => `${s.started.toString(36)}_${id}`.slice(0, 64)
+const entry = (s: Session, e: Exercise, seconds: number): LogInput => ({
+  exerciseId: e.id, pieceId: e.pieceId, category: e.category, name: e.name, date: localDate(new Date(s.started)), minutes: Math.max(1, Math.round(seconds / 60)), affectsSchedule: true,
+  bpm: e.bpm, startRating: s.first[e.id] ?? undefined, notes: s.drilled[e.id]?.join('\n') ?? '',
+})
+/** Played for long enough to count, with no block left. */
+const finished = (s: Session, id: string) => (s.practised[id] ?? 0) >= 30 && (s.reviewing || !s.blocks.slice(s.index).some(b => b.kind === 'work' && b.exerciseId === id))
+const RETRY = 20_000
+
+/** Saves every exercise when it is finished. `settle` stops that and waits for what is on its way, so that an older save cannot land on top of a newer one. */
+function useCheckOff(s: Session | null, update: (s: Session) => void) {
+  const { data, saveLog } = useStore(), [, again] = useState(0)
+  const pending = useRef(new Map<string, Promise<unknown>>()), held = useRef(false)
+  useEffect(() => {
+    if (!s || held.current) return
+    const ready = unsaved(s).flatMap(([id, seconds]) => { const e = data.exercises.find(x => x.id === id); return e && finished(s, id) && !pending.current.has(id) && !data.logs.some(l => l.id === logId(s, id)) ? [{ e, seconds }] : [] })
+    const fresh = ready.filter(({ e }) => !e.schedule.lastPractice && !s.fresh.includes(e.id)).map(({ e }) => e.id)
+    if (fresh.length) update({ ...s, fresh: [...s.fresh, ...fresh] })
+    for (const { e, seconds } of ready) pending.current.set(e.id, saveLog(logId(s, e.id), entry(s, e, seconds), true).then(saved => {
+      pending.current.delete(e.id)
+      if (!saved) setTimeout(() => again(n => n + 1), RETRY)
+    }))
+  })
+  return { settle: async () => { held.current = true; await Promise.all(pending.current.values()) }, resume: () => { held.current = false } }
+}
+type CheckOff = ReturnType<typeof useCheckOff>
+
 export function SessionPage() {
   const { data } = useStore()
   const [session, setSession] = useState(() => loadSession(data.user.email))
   const update = (s: Session | null) => { store(s); setSession(s) }
-  if (!session) return <Setup start={update} />
-  return session.reviewing ? <Review session={session} update={update} /> : <Running session={session} update={update} />
+  const checkOff = useCheckOff(session, update)
+  if (!session) return <Setup start={s => { checkOff.resume(); update(s) }} />
+  return session.reviewing ? <Review session={session} update={update} checkOff={checkOff} /> : <Running session={session} update={update} />
+}
+
+/** What this session holds, with a check on everything that is finished. */
+function Progress({ session: s }: { session: Session }) {
+  const { data } = useStore(), ids = [...new Set([...Object.keys(s.practised), ...s.blocks.flatMap(b => (b.kind === 'work' ? [b.exerciseId] : []))])]
+  const list = ids.flatMap(id => data.exercises.find(e => e.id === id) ?? []), done = list.filter(e => finished(s, e.id))
+  return <Panel title="This session" sub={`${done.length} of ${list.length} done`}><ul className="session-list">{list.map(e => { const isDone = done.includes(e), turns = s.blocks.flatMap((b, i) => (b.kind === 'work' && b.exerciseId === e.id ? [i] : [])); return <li key={e.id} className="simple-row">
+    <span className={isDone ? 'check checked' : 'check'} role="img" aria-label={isDone ? 'Done' : 'Not done yet'}>{isDone && <Check size={16} />}</span><span className="grow">{e.name}</span>
+    {isDone && !data.logs.some(l => l.id === logId(s, e.id)) && <span className="muted">Saving…</span>}
+    {!isDone && turns.length > 1 && <span className="muted">{turns.filter(i => i < s.index).length} of {turns.length} turns</span>}</li> })}</ul></Panel>
 }
 
 type Options = { interleaved: boolean; hold: boolean; click: boolean }
@@ -75,7 +119,7 @@ function Setup({ start }: { start: (s: Session) => void }) {
   if (!left.length) return <><PageHead title="Timed session" /><Panel><p className="empty">Nothing is left for today. Add an exercise on the Today page to practice more.</p></Panel><a className="secondary" href="#/today">Back to Today</a></>
   const begin = () => {
     void metronome.context().catch(() => {}) // A click has to unlock sound, or the cues stay silent.
-    start({ user: data.user.email, started: Date.now(), blocks, index: 0, spent: 0, since: options.hold ? null : Date.now(), hold: options.hold, waiting: options.hold, click: options.click, reviewing: false, practised: {}, first: {}, end: {}, logged: [], drilled: {}, marks: {}, parts: {}, spots: [] })
+    start({ user: data.user.email, started: Date.now(), blocks, index: 0, spent: 0, since: options.hold ? null : Date.now(), hold: options.hold, waiting: options.hold, click: options.click, reviewing: false, practised: {}, first: {}, end: {}, logged: [], drilled: {}, marks: {}, parts: {}, spots: [], fresh: [] })
   }
   return <><PageHead title="Timed session" sub="Choose what to include, then put the screen where you can see it. You rate everything together at the end." />
     <button className="primary full big start-top" disabled={!blocks.length} onClick={begin}>Start</button>
@@ -185,11 +229,15 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
   }
   const number = s.blocks.slice(0, s.index + 1).filter(b => b.kind === 'work').length, count = s.blocks.filter(b => b.kind === 'work').length
   const dot = <Dot category={data.categories.find(c => c.id === work?.category)} />
+  // Named right after its last block: during the wait or the pause that follows.
+  const before = s.waiting || block.kind === 'break' ? s.blocks.slice(0, s.index).findLast(b => b.kind === 'work') : undefined
+  const justDone = before?.kind === 'work' && finished(s, before.exerciseId) ? exercise(before.exerciseId) : undefined
+  const doneLine = justDone && <p className="just-done"><Check size={17} /> {justDone.name} is done</p>
   return <div className="session">
     <div className="session-top"><span className="muted">{block.kind === 'break' ? 'Break' : `${number} of ${count}`}</span><ConfirmButton className="subtle flush" confirm={unsaved({ ...s, practised: s.waiting ? s.practised : tally() }).length ? 'Stop and rate what you played?' : 'End now?'} onConfirm={() => finish({ ...settled(), practised: s.waiting ? s.practised : tally() })}><X size={16} /> End session</ConfirmButton></div>
     <progress value={s.index + Math.min(1, spent / block.seconds)} max={s.blocks.length} aria-label="Session progress" />
     {s.waiting && block.kind === 'work' ? <Panel><div className="session-main" aria-live="polite">
-      <div className="eyebrow">{number === 1 ? 'First up' : 'Change sheets. Next up'}</div><h1 className="huge">{work?.name ?? 'Removed exercise'}</h1>
+      {doneLine}<div className="eyebrow">{number === 1 ? 'First up' : 'Change sheets. Next up'}</div><h1 className="huge">{work?.name ?? 'Removed exercise'}</h1>
       <p className="detail center">{dot}{[work?.subcategory, work?.bpm && `${work.bpm} BPM`, clock(block.seconds), block.parts > 1 && `turn ${block.part} of ${block.parts}`].filter(Boolean).join(' · ')}</p>
       {work?.objective && <p>{work.objective}</p>}
       <button className="primary next-button" onClick={begin}><Play size={30} /> {number === 1 ? 'Begin' : 'Next'}</button>
@@ -202,7 +250,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
         <ChordStrip refs={work.chords} /><LearningChords exercise={work} /><MiniMetronome bpm={work.bpm} /></div></Panel>
     : <Panel>
       <div className={block.kind === 'break' ? 'session-main break-screen' : 'session-main'}>
-        {block.kind === 'break' ? <><div className="eyebrow">{block.long ? 'Break' : 'Short pause'}</div><h1>{block.long ? 'Put the guitar down' : 'Let go for a moment'}</h1>
+        {block.kind === 'break' ? <>{doneLine}<div className="eyebrow">{block.long ? 'Break' : 'Short pause'}</div><h1>{block.long ? 'Put the guitar down' : 'Let go for a moment'}</h1>
           <p>{block.long ? 'Stand up, move, look away from the screen.' : 'Hands still. Your brain replays what you just did.'}</p></>
           : <><div className="eyebrow">{block.parts > 1 ? `Turn ${block.part} of ${block.parts}` : 'Practice'}</div><h1>{work?.name ?? 'Removed exercise'}</h1>
             <p className="detail center">{dot}{work?.subcategory}</p>{work?.objective && <p>{work.objective}</p>}{work?.strategy && <p><strong>Strategy:</strong> {work.strategy}</p>}</>}
@@ -217,7 +265,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
       </div>
       {work && block.kind === 'work' && <div className="session-tools">
         {work.steps && <HowTo exercise={work} />}
-        {asksFirst && <><RatingPicker label="Play it once, cold. How was that first try?" value={s.first[work.id]} onChange={rate} /><p className="hint hide-small">Or press 1 to 4. You can also fill it in at the end.</p></>}
+        {asksFirst && <><RatingPicker label="Play it once, cold. How was that first try?" value={s.first[work.id] ?? undefined} onChange={rate} /><p className="hint hide-small">Or press 1 to 4. You can also fill it in at the end.</p></>}
         {canVary(work) && <p className="hint"><strong>Vary it:</strong> {variations[(s.index + work.name.length) % variations.length]}</p>}
         <ChordStrip refs={work.chords} />
         <LearningChords key={work.id} exercise={work} />
@@ -227,15 +275,21 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
         <button className="subtle flush" onClick={() => drop(work.id)}>Leave this exercise out</button>
       </div>}
     </Panel>}
+    <Progress session={s} />
   </div>
 }
 
 /** One screen for all the ratings, so that nothing interrupts the playing. */
-function Review({ session: s, update }: { session: Session; update: (s: Session | null) => void }) {
-  const { data, saveLog, saveExercise, say } = useStore(), today = useToday()
-  const drillNow = useRef(false)
+function Review({ session: s, update, checkOff }: { session: Session; update: (s: Session | null) => void; checkOff: CheckOff }) {
+  const { data, saveLog, saveExercise, deleteLog, say } = useStore(), today = useToday()
+  const drillNow = useRef(false), logs = useRef(data.logs)
+  logs.current = data.logs
   const list = unsaved(s).flatMap(([id, seconds]) => { const e = data.exercises.find(x => x.id === id); return e ? [{ e, seconds }] : [] })
-  const form = useSubmit(async f => {
+  const saved = (id: string) => data.logs.find(l => l.id === logId(s, id))
+  // An exercise that is already checked off may have been rated on the Today page.
+  const rating = (kind: 'first' | 'end', id: string) => (id in s[kind] ? s[kind][id] : saved(id)?.[kind === 'first' ? 'startRating' : 'rating']) ?? undefined
+  const form = useSubmit(async f => { await checkOff.settle(); try { await submit(f) } finally { checkOff.resume() } })
+  const submit = async (f: FormData) => {
     let state = s
     for (const { e, seconds } of list) {
       const spots: string[] = []
@@ -246,36 +300,40 @@ function Review({ session: s, update }: { session: Session; update: (s: Session 
         if (!existing && !(await saveExercise(id, { ...input, startDue: drillNow.current ? today : plusDays(today, 1) }))) return
         spots.push(id)
       }
-      // The id depends only on the session, so trying again after a lost connection cannot log anything twice.
-      const saved = await saveLog(`${s.started.toString(36)}_${e.id}`.slice(0, 64), {
-        exerciseId: e.id, pieceId: e.pieceId, category: e.category, name: e.name, date: localDate(new Date(s.started)), minutes: Math.max(1, Math.round(seconds / 60)), affectsSchedule: true,
-        bpm: number(f, 'bpm ' + e.id), startRating: s.first[e.id], rating: s.end[e.id], nextFocus: text(f, 'next ' + e.id), notes: text(f, 'notes ' + e.id),
+      const done = await saveLog(logId(s, e.id), {
+        ...entry(s, e, seconds), bpm: number(f, 'bpm ' + e.id), startRating: rating('first', e.id), rating: rating('end', e.id), nextFocus: text(f, 'next ' + e.id), notes: text(f, 'notes ' + e.id),
       })
-      if (!saved) return
+      if (!done) return
       state = { ...state, logged: [...state.logged, e.id], spots: [...new Set([...state.spots, ...spots])] }
       store(state)
     }
     update(null); say('Session saved. Well done.'); go(drillNow.current && state.spots.length ? 'spot/' + state.spots.join(',') : 'today')
-  })
+  }
+  const discard = async () => {
+    await checkOff.settle()
+    // Something may have been saved after this screen was drawn, so the entries are looked up again.
+    for (const id of Object.keys(s.practised)) if (logs.current.some(l => l.id === logId(s, id)) && !await deleteLog(logId(s, id))) return checkOff.resume()
+    update(null); go('today')
+  }
   const parts = (id: string) => s.parts[id] ?? Array<string>(s.marks[id] ?? 0).fill('')
   const setParts = (id: string, next: string[]) => update({ ...s, parts: { ...s.parts, [id]: next } })
   const named = s.spots.length > 0 || list.some(({ e }) => parts(e.id).some(p => p.trim()))
-  const pick = (kind: 'first' | 'end', id: string, r?: Rating) => { const next = { ...s[kind] }; if (r) next[id] = r; else delete next[id]; update({ ...s, [kind]: next }) }
+  const pick = (kind: 'first' | 'end', id: string, r?: Rating) => { update({ ...s, [kind]: { ...s[kind], [id]: r ?? null } }) }
   return <div className="session"><PageHead title="How did it go?" sub={`${minutesText(Math.round(list.reduce((n, x) => n + x.seconds, 0) / 60))} of practice. Your ratings decide when each exercise comes back.`} />
     <form onSubmit={form.onSubmit}>
       {list.map(({ e, seconds }) => <Panel key={e.id} title={e.name} side={<span className="muted">{minutesText(Math.max(1, Math.round(seconds / 60)))}</span>}><div className="pad">
-        {!!e.schedule.lastPractice && <RatingPicker label="First try, cold" value={s.first[e.id]} onChange={r => pick('first', e.id, r)} />}
-        <RatingPicker label="By the end" value={s.end[e.id]} onChange={r => pick('end', e.id, r)} />
+        {!!e.schedule.lastPractice && !s.fresh.includes(e.id) && <RatingPicker label="First try, cold" value={rating('first', e.id)} onChange={r => pick('first', e.id, r)} />}
+        <RatingPicker label="By the end" value={rating('end', e.id)} onChange={r => pick('end', e.id, r)} />
         <div className="hard-parts">{parts(e.id).map((part, i) => <label key={i}>Hard part {parts(e.id).length > 1 ? i + 1 : ''}<input maxLength={100} value={part} onChange={x => setParts(e.id, parts(e.id).map((p, k) => (k === i ? x.target.value : p)))} onKeyDown={x => { if (x.key === 'Enter') x.preventDefault() }} placeholder={e.pieceId ? 'e.g. bars 12–16' : 'e.g. the F chord change'} /></label>)}
           <button type="button" className="subtle flush" onClick={() => setParts(e.id, [...parts(e.id), ''])}><Plus size={15} /> {parts(e.id).length ? 'Add another' : 'Add a hard part'}</button></div>
-        <details><summary>Tempo and notes</summary><label>Working BPM<input name={'bpm ' + e.id} type="number" inputMode="numeric" min="20" max="400" defaultValue={e.bpm} /></label>
-          <label>What to work on next time<textarea name={'next ' + e.id} rows={2} maxLength={4000} /></label><label>Notes<textarea name={'notes ' + e.id} rows={2} maxLength={4000} defaultValue={s.drilled[e.id]?.join('\n')} /></label></details>
+        <details><summary>Tempo and notes</summary><label>Working BPM<input name={'bpm ' + e.id} type="number" inputMode="numeric" min="20" max="400" defaultValue={saved(e.id)?.bpm ?? e.bpm} /></label>
+          <label>What to work on next time<textarea name={'next ' + e.id} rows={2} maxLength={4000} defaultValue={saved(e.id)?.nextFocus} /></label><label>Notes<textarea name={'notes ' + e.id} rows={2} maxLength={4000} defaultValue={saved(e.id)?.notes || s.drilled[e.id]?.join('\n')} /></label></details>
       </div></Panel>)}
       <p className="hint">Anything without a rating comes back tomorrow at the same stage. When there are two, the first try decides, because it shows what lasted.</p>
       {named && <><p className="hint">Each hard part is saved with a schedule of its own{list.some(({ e }) => e.pieceId) ? ', as a passage when it belongs to a piece' : ''}. Drill them now, or let them come back tomorrow.</p>
         <button className="primary full big" disabled={form.busy} onClick={() => { drillNow.current = true }}>Save and drill the hard parts</button></>}
       <button className={named ? 'secondary full big' : 'primary full big'} disabled={form.busy} onClick={() => { drillNow.current = false }}>{form.busy ? 'Saving…' : 'Save session'}</button>
-      <div className="actions center"><ConfirmButton confirm="Throw this session away?" onConfirm={() => { update(null); go('today') }}>Discard</ConfirmButton></div>
+      <div className="actions center"><ConfirmButton confirm="Throw this session away, with its entries for today?" onConfirm={() => void discard()}>Discard</ConfirmButton></div>
     </form></div>
 }
 

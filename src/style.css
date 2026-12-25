@@ -448,3 +448,7 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 @media (max-width: 360px) { .top { padding: 0 8px; } .top .actions button { padding: 8px 10px; } }
 @media (max-width: 460px) { .chord-edit { grid-template-columns: 1fr; } .link-row { grid-template-columns: 1fr auto; } .link-row input:first-child { grid-column: 1 / -1; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.session-list { list-style: none; margin: 0; padding: 0; }
+.session-list .check { cursor: default; }
+.just-done { display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; margin: 0 0 14px; }

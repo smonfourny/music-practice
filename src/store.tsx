@@ -50,10 +50,11 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
   latest.current = data
   const changes = useRef(0), loadedAt = useRef(Date.now())
 
-  /** Runs a change. Reports failure in a toast and returns undefined, so that a form can stay open with its text. */
-  const run = useCallback(async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
+  /** Runs a change. Reports failure in a toast and returns undefined, so that a form can stay open with its text. `quiet` leaves the failure to the caller, who tries again. */
+  const run = useCallback(async <T,>(work: () => Promise<T>, quiet = false): Promise<T | undefined> => {
     changes.current++
     try { return await work() } catch (e) {
+      if (quiet) return
       if (e instanceof ApiError && e.status === 401) onSignedOut()
       else setToast({ text: e instanceof Error ? e.message : 'Something went wrong', error: true })
     }
@@ -109,11 +110,11 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
         setData(d => mergeExercises(d, [saved]))
         return saved
       }),
-      saveLog: (id: string, value: LogInput) => run(async () => {
+      saveLog: (id: string, value: LogInput, quiet = false) => run(async () => {
         const r = await api<{ log: Log; exercises: Exercise[] }>('PUT', `/logs/${id}`, value)
         setData(d => mergeExercises({ ...d, logs: sortLogs(upsert(d.logs, r.log)) }, r.exercises))
         return r.log
-      }),
+      }, quiet),
       deleteLog: (id: string) => run(async () => {
         const r = await api<{ exercises: Exercise[] }>('DELETE', `/logs/${id}`)
         setData(d => mergeExercises({ ...d, logs: d.logs.filter(l => l.id !== id) }, r.exercises))
