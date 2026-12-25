@@ -6,6 +6,7 @@ React and Vite in the browser, one Cloudflare Worker (Hono) for the API and sign
 
 - What it does and why: [docs/requirements.md](docs/requirements.md)
 - How the schedule works, and which parts are Gebrian's: [docs/scheduling.md](docs/scheduling.md)
+- The optional AI practice review, its limits and its cost: [docs/ai-review.md](docs/ai-review.md)
 - Chord data and licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ## Run it locally

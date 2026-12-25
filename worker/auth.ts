@@ -6,7 +6,7 @@ import { defaultCategories } from '../shared/domain'
 
 export type User = { id: string; email: string; name: string; settings: string }
 export type AppEnv = {
-  Bindings: { DB: D1Database; GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string }
+  Bindings: { DB: D1Database; AI?: Ai; GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string }
   Variables: { user: User }
 }
 type Ctx = Context<AppEnv>
@@ -18,7 +18,7 @@ const SESSION_DAYS = 30
 const DAILY_WRITES = 3000
 const cookie = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax' } as const
 
-async function sha256(value: string) {
+export async function sha256(value: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
 }

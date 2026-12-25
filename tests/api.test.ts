@@ -7,12 +7,14 @@ import { lessonsBetween, type Lesson } from '../shared/lessons'
 import type { ExerciseInput, LogInput } from '../shared/schema'
 import { createSession, upsertUser } from '../worker/auth'
 import app from '../worker/index'
+import { LIMITS } from '../worker/review'
+import { plusDays } from '../shared/domain'
 
 const origin = 'https://practice.test'
 let proxy: Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>>, db: D1Database, env: any
 
 beforeAll(async () => {
-  proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false })
+  proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false })
   db = proxy.env.DB
   env = { DB: db, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret' }
   const sql = readdirSync('migrations').sort().map(f => readFileSync('migrations/' + f, 'utf8')).join('\n').replace(/--.*$/gm, '')
@@ -259,6 +261,89 @@ describe('practice data', () => {
     expect((await u.call('DELETE', '/account')).status).toBe(200)
     for (const t of ['categories', 'pieces', 'exercises', 'logs', 'sessions', 'usage'])
       expect((await db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = ?`).bind(u.id).first<{ n: number }>())!.n, t).toBe(0)
+  })
+})
+
+describe('AI review', () => {
+  const today = new Date().toISOString().slice(0, 10)
+  const good = { summary: 'Rhythm needs care.', improving: [], stuck: [], focus: [{ facts: ['e1'], text: 'Slow it down.', idea: 'smaller' }] }
+  const run = vi.fn()
+  const answer = (o: unknown = good) => run.mockResolvedValue({ choices: [{ message: { content: typeof o === 'string' ? o : JSON.stringify(o) } }], usage: { prompt_tokens: 1600, completion_tokens: 350 } })
+  const ledger = async (id: string) => (await db.prepare('SELECT * FROM ai_ledger WHERE user_id = ? ORDER BY created_at').bind(id).all<any>()).results
+  async function owner({ on = true, entries = 6 } = {}) {
+    const u = await signIn()
+    await db.prepare('INSERT INTO ai_access (user_id) VALUES (?)').bind(u.id).run()
+    if (on) await u.call('PUT', '/review', { enabled: true })
+    await u.call('PUT', '/exercises/e1', exercise({ name: 'Backbeat', category: 'rhythm' }))
+    for (let i = 0; i < entries; i++) await u.call('PUT', '/logs/l' + i, log({ name: 'Backbeat', date: plusDays(today, -i), rating: 'needs-work', category: 'rhythm', notes: 'private words' }))
+    return u
+  }
+  beforeEach(async () => { env.AI = { run }; run.mockReset(); answer(); await db.prepare('DELETE FROM ai_ledger').run() })
+  afterAll(() => { delete env.AI })
+
+  it('does not exist for an account that was not given it, whatever it sends', async () => {
+    await a('PUT', '/exercises/e1', exercise())
+    for (const [method, path, body] of [['GET', '/review?today=' + today], ['PUT', '/review', { enabled: true }], ['POST', '/review', { today }], ['DELETE', '/review/x']] as const) expect((await a(method, path, body)).status, method).toBe(404)
+    expect((await a('GET', '/data')).body).not.toHaveProperty('aiReview')
+    expect((await client()('GET', '/review?today=' + today)).status).toBe(401)
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM ai_access').first('n')).toBe(0)
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('is off until it is turned on, and shows the figures without the AI', async () => {
+    const u = await owner({ on: false }), r = (await u.call('GET', '/review?today=' + today)).body
+    expect([r.enabled, r.stats.enough, r.reviews]).toEqual([false, true, []])
+    expect((await u.call('GET', '/data')).body.aiReview).toBe(true)
+    expect((await u.call('POST', '/review', { today })).status).toBe(403)
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('sends only what it shows, without the name or the email', async () => {
+    const u = await owner(), { sent } = (await u.call('GET', '/review?today=' + today)).body
+    const before = (await u.call('GET', '/data')).body
+    expect((await u.call('POST', '/review', { today })).body.review.review).toEqual(good)
+    const [, input] = run.mock.calls[0]
+    expect(input.messages[1].content).toBe(sent)
+    expect(JSON.stringify(input)).not.toMatch(/@example\.com|User \d/)
+    expect(input.max_tokens).toBeLessThanOrEqual(1500)
+    expect((await u.call('GET', '/data')).body, 'a review changes nothing').toEqual(before)
+    expect(await ledger(u.id)).toMatchObject([{ status: 'ok', input_tokens: 1600, output_tokens: 350, neurons: 25 }])
+  })
+  it('does not pay twice for the same question', async () => {
+    const u = await owner(); await u.call('POST', '/review', { today })
+    expect((await u.call('POST', '/review', { today })).body.repeated).toBe(true)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+  it('makes no call when there is too little practice, or for another day', async () => {
+    expect((await (await owner({ entries: 2 })).call('POST', '/review', { today })).status).toBe(422)
+    expect((await (await owner()).call('POST', '/review', { today: '2020-01-01' })).status).toBe(400)
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('counts calls that fail or give nonsense, and shows nothing of them', async () => {
+    const u = await owner(); const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    run.mockRejectedValue(new Error('private words')); expect((await u.call('POST', '/review', { today })).status).toBe(502)
+    expect(JSON.stringify(quiet.mock.calls)).not.toContain('private words'); quiet.mockRestore()
+    answer('Sorry'); expect((await u.call('POST', '/review', { today })).status).toBe(502)
+    expect((await ledger(u.id)).map(r => r.status).sort()).toEqual(['failed', 'unusable'])
+    expect((await u.call('GET', '/review?today=' + today)).body).toMatchObject({ reviews: [], left: LIMITS.perPersonDay - 2 })
+  })
+  it('stops at the daily limit of a person, also when the calls come together', async () => {
+    const u = await owner(); answer('Sorry')
+    const all = await Promise.all(Array.from({ length: LIMITS.perPersonDay + 4 }, () => u.call('POST', '/review', { today })))
+    expect(all.filter(r => r.status === 429)).toHaveLength(4)
+    expect(run).toHaveBeenCalledTimes(LIMITS.perPersonDay)
+  })
+  it.each([['day', today, LIMITS.neuronsDay], ['month', today.slice(0, 8) + '01', LIMITS.neuronsMonth]])('stops the whole app at the limit for the %s', async (_, day, most) => {
+    const u = await owner()
+    await db.prepare("INSERT INTO ai_ledger (id, user_id, day, model, neurons, status, created_at) VALUES ('old', NULL, ?, 'm', ?, 'ok', 1)").bind(day, most - 10).run()
+    expect((await u.call('POST', '/review', { today })).status).toBe(429)
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('keeps reviews private, and deletes them with the account but not the ledger', async () => {
+    const u = await owner(), v = await owner(); const { id } = (await u.call('POST', '/review', { today })).body.review
+    expect((await v.call('DELETE', '/review/' + id)).status).toBe(404)
+    expect((await v.call('GET', '/review?today=' + today)).body.reviews).toEqual([])
+    await u.call('DELETE', '/account')
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM ai_reviews WHERE id = ?').bind(id).first('n')).toBe(0)
+    expect(await db.prepare('SELECT user_id, neurons FROM ai_ledger').first()).toEqual({ user_id: null, neurons: 25 })
   })
 })
 

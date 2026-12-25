@@ -26,5 +26,4 @@ Molly Gebrian, Learn Faster, Perform Better (Oxford University Press, 2024), cha
 - Assessed practice advances once per local day; missing days reschedule from actual practice. Ad hoc logs never alter scheduling unless selected.
 
 ## Status
-Checkpoints 1 to 4 (prototype, backend, practice tools, deployment) are built. What is left:
-- Optional AI coach: off by default, owner-only or per-account quotas, server-side API keys, bounded requests, provider adapter, cost ledger and global hard limit. Start with deterministic stats and opt-in cached weekly reports. No AI calls at present.
+Checkpoints 1 to 4 (prototype, backend, practice tools, deployment) are built. The optional AI practice review is built too, for the owner's account only. See [ai-review.md](ai-review.md).

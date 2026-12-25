@@ -7,5 +7,6 @@
   "preview_urls": false,
   "observability": { "enabled": true },
   "assets": { "directory": "./dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "ai": { "binding": "AI" },
   "d1_databases": [{ "binding": "DB", "database_name": "practice-room", "database_id": "2e6a746a-3381-497c-8614-ba885eb880bc", "migrations_dir": "migrations" }]
 }

@@ -1,34 +1,11 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { defaultSettings, localDate, replay, type Category, type CustomChord, type DayPlan, type Exercise, type Log, type Piece, type Rating, type Schedule } from '../shared/domain'
+import { localDate, replay, type Exercise, type Rating, type Schedule } from '../shared/domain'
 import { categorySchema, chordRef, customChordSchema, dateSchema, daySchema, exerciseSchema, idSchema, lessonChangeSchema, lessonDaySchema, lessonSchema, logSchema, pieceSchema, scheduleSchema, settingsSchema, weekSchema } from '../shared/schema'
-import type { Lesson } from '../shared/lessons'
-import { auth, currentUser, requireUser, sameOrigin, type AppEnv, type User } from './auth'
-
-type Row = Record<string, string | number | null>
-const opt = <T>(v: string | number | null) => (v === null ? undefined : (v as T))
-const json = <T>(v: string | number | null) => JSON.parse(String(v)) as T
-
-const toCategory = (r: Row): Category => ({ id: String(r.id), name: String(r.name), color: String(r.color), subcategories: json(r.subcategories), position: Number(r.position), archived: !!r.archived })
-const toPiece = (r: Row): Piece => ({ id: String(r.id), name: String(r.name), artist: String(r.artist), notes: String(r.notes), links: json(r.links), archived: !!r.archived, suspendedOn: opt(r.suspended_on) })
-const toExercise = (r: Row): Exercise => ({
-  id: String(r.id), name: String(r.name), category: String(r.category), subcategory: String(r.subcategory), objective: String(r.objective), strategy: String(r.strategy), steps: String(r.steps), scale: String(r.scale),
-  minutes: opt(r.minutes), bpm: opt(r.bpm), targetBpm: opt(r.target_bpm), mode: r.mode as Exercise['mode'], pieceId: opt(r.piece_id),
-  chords: json(r.chords), links: json(r.links), archived: !!r.archived, schedule: { step: Number(r.step), due: String(r.due), lastPractice: opt(r.last_practice) },
-})
-const toLog = (r: Row): Log => ({
-  id: String(r.id), exerciseId: opt(r.exercise_id), pieceId: opt(r.piece_id), category: opt(r.category), name: String(r.name), section: String(r.section), date: String(r.date),
-  minutes: opt(r.minutes), bpm: opt(r.bpm), startRating: opt<Rating>(r.start_rating), rating: opt<Rating>(r.rating), affectsSchedule: !!r.affects_schedule,
-  goal: String(r.goal), obstacle: String(r.obstacle), strategy: String(r.strategy), nextFocus: String(r.next_focus), notes: String(r.notes), createdAt: Number(r.created_at),
-})
-const toChord = (r: Row): CustomChord => ({ id: String(r.id), name: String(r.name), frets: json(r.frets), fingers: json(r.fingers) })
-const toDay = (r: Row): DayPlan => ({ ...json<Omit<DayPlan, 'date'>>(r.body), date: String(r.date) })
-const toLessons = (lessons: Row[], days: Row[]): Lesson[] => lessons.map(l => ({
-  id: String(l.id), date: String(l.date), time: opt(l.time), weeks: opt(l.weeks),
-  days: days.filter(d => d.lesson_id === l.id).map(d => ({ n: Number(d.n), movedTo: opt(d.moved_to), time: opt(d.time), cancelled: !!d.cancelled, questions: String(d.questions), covered: String(d.covered) })),
-}))
-const settingsOf = (user: User) => ({ ...defaultSettings, ...JSON.parse(user.settings) })
+import { review } from './review'
+import { opt, settingsOf, toCategory, toChord, toDay, toExercise, toLessons, toLog, toPiece, type Row } from './rows'
+import { auth, currentUser, requireUser, sameOrigin, type AppEnv } from './auth'
 
 const rows = async (db: D1Database, sql: string, ...args: unknown[]) => (await db.prepare(sql).bind(...args).all<Row>()).results
 
@@ -59,14 +36,15 @@ const LOG_PAGE = 500
 
 const data = new Hono<AppEnv>()
   .use(sameOrigin, requireUser)
+  .route('/review', review)
   .get('/data', async c => {
     const db = c.env.DB, user = c.get('user')
     const of = (table: string) => db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).bind(user.id)
-    const [categories, pieces, exercises, days, chords, favorites, statuses, lessons, lessonDays] = await db.batch<Row>([
+    const [categories, pieces, exercises, days, chords, favorites, statuses, lessons, lessonDays, access] = await db.batch<Row>([
       of('categories'), of('pieces'), of('exercises'),
       db.prepare('SELECT * FROM day_plans WHERE user_id = ? AND date >= ?').bind(user.id, localDate(new Date(Date.now() - 400 * 86_400_000))),
       of('custom_chords'), of('favorite_chords'), db.prepare('SELECT chord, status FROM chord_status WHERE user_id = ? ORDER BY added_at, chord').bind(user.id),
-      of('lessons'), of('lesson_days'),
+      of('lessons'), of('lesson_days'), of('ai_access'),
     ])
     return c.json({
       user: { email: user.email, name: user.name }, settings: settingsOf(user),
@@ -75,6 +53,8 @@ const data = new Hono<AppEnv>()
       customChords: chords.results.map(toChord), favorites: favorites.results.map(r => String(r.chord)),
       chordStatus: Object.fromEntries(statuses.results.map(r => [r.chord, r.status])),
       lessons: toLessons(lessons.results, lessonDays.results),
+      // Left out for everyone who cannot use it.
+      ...(access.results.length && { aiReview: true }),
     })
   })
   .get('/logs', async c => {

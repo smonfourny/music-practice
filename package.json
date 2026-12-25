@@ -7,7 +7,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "npm run db:local && (wrangler dev --port 8787 --host localhost:5173 --local-upstream localhost:5173 & vite)",
+    "dev": "npm run db:local && (wrangler dev --local --port 8787 --host localhost:5173 --local-upstream localhost:5173 & vite)",
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc && tsc -p worker",
     "test": "vitest run",

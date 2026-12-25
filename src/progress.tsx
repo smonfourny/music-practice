@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { plusDays, type Log } from '../shared/domain'
 import { CategoryTime, WeeksChart } from './charts'
 import { LogDialog } from './forms'
+import { ReviewPanel } from './review'
 import { useStore, useToday } from './store'
 import { LogRow, minutesText, PageHead, Panel, showDate } from './ui'
 
@@ -14,6 +15,7 @@ export function ProgressPage() {
   const tempo = data.exercises.filter(e => !e.archived && e.bpm && e.targetBpm).map(e => ({ e, first: data.logs.findLast(l => l.exerciseId === e.id && l.bpm)?.bpm })).sort((a, b) => b.e.bpm! / b.e.targetBpm! - a.e.bpm! / a.e.targetBpm!)
   return <><PageHead title="Progress" sub="Days off are part of the plan, so there is no streak to protect." />
     <div className="metrics"><div className="metric"><span className="metric-label">Last 28 days</span><strong className="words">{minutesText(recent.reduce((n, l) => n + (l.minutes ?? 0), 0))}</strong></div><div className="metric"><span className="metric-label">Days practiced</span><strong>{days}<small> / 28</small></strong></div><div className="metric"><span className="metric-label">All entries</span><strong>{data.logs.length}</strong></div></div>
+    {data.aiReview && <ReviewPanel />}
     <WeeksChart logs={data.logs} today={today} />
     <CategoryTime logs={recent} categories={data.categories} focus={data.settings.focusCategory} />
     {tempo.length > 0 && <Panel title="Tempo against target"><table className="bars"><tbody>{tempo.map(({ e, first }) => <tr key={e.id}><th scope="row"><a href={'#/exercises/' + e.id}>{e.name}</a></th><td><progress value={Math.min(e.bpm!, e.targetBpm!)} max={e.targetBpm} aria-hidden="true" /></td><td className="nowrap">{e.bpm} / {e.targetBpm} BPM{first && first !== e.bpm ? `, from ${first}` : ''}</td></tr>)}</tbody></table></Panel>}

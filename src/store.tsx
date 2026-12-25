@@ -7,6 +7,8 @@ import type { ExerciseInput, LogInput } from '../shared/schema'
 export type Data = {
   user: { email: string; name: string }; settings: Settings
   categories: Category[]; pieces: Piece[]; exercises: Exercise[]; days: DayPlan[]; customChords: CustomChord[]; favorites: string[]; chordStatus: Record<string, ChordStatus>; lessons: Lesson[]; logs: Log[]
+  /** Only there for an account that may use the AI review. */
+  aiReview?: true
 }
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
 

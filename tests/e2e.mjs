@@ -22,8 +22,12 @@ writeFileSync(seed, users.map(({ name, token }) => `
   INSERT INTO sessions VALUES ('${createHash('sha256').update(token).digest('hex')}', '${name}', 4102444800000);
   INSERT INTO categories (user_id, id, name, color, subcategories, position) VALUES ('${name}', 'warmup', 'Warm-up', '#b77952', '["Chromatic exercises"]', 0), ('${name}', 'rhythm', 'Chords and Rhythm', '#a98b43', '["Eighth-note rhythms","Internal pulse"]', 2),
     ('${name}', 'scales', 'Scales', '#598775', '["Major scales"]', 3), ('${name}', 'reading', 'Reading', '#507b9b', '["Notes on the fretboard"]', 1), ('${name}', 'improv', 'Improvisation', '#9275a4', '["Targeting guide tones"]', 4), ('${name}', 'repertoire', 'Repertoire', '#ca826e', '["Passages"]', 5);`).join(''))
+// Ada may use the AI review, and has one from before. No AI runs here.
+const savedReview = { model: 'Test model', facts: [{ id: 'e1', kind: 'exercise', trend: 'stuck', exerciseId: 'x', text: 'Backbeat (Chords and Rhythm): stuck. Tempo 60 BPM.' }],
+  review: { summary: 'The backbeat needs care.', improving: [], stuck: [{ facts: ['e1'], text: 'The strum comes early.', try: 'Count aloud.' }], focus: [{ facts: ['e1'], text: 'Mute the strings and listen.', idea: 'pulse' }] } }
+writeFileSync(seed, `INSERT INTO ai_access (user_id) VALUES ('Ada'); INSERT INTO ai_reviews VALUES ('Ada', 'r1', '2026-12-01', 'x', '${JSON.stringify(savedReview)}', 1);`, { flag: 'a' })
 wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', state, '--file', seed])
-const server = spawn('npx', ['wrangler', 'dev', '--port', String(port), '--persist-to', state], { stdio: 'ignore', detached: true })
+const server = spawn('npx', ['wrangler', 'dev', '--local', '--port', String(port), '--persist-to', state], { stdio: 'ignore', detached: true })
 const browser = await chromium.launch()
 const errors = []
 
@@ -169,6 +173,18 @@ try {
     assert.equal(await count(), before + 2)
     await go(page, 'progress'); await page.getByText('Lighter left hand').waitFor()
     await shot(page, 'progress')
+  })
+  await step('the AI review is off until it is turned on, and only the chosen account sees it', async () => {
+    await go(page, 'progress')
+    await page.getByRole('button', { name: 'Turn on the AI review' }).waitFor(); await page.getByText('The strum comes early.').waitFor()
+    await page.getByText(/^Exactly what/).click(); await page.getByText(/^Today is/).waitFor(); await shot(page, 'review-off')
+    await page.getByRole('button', { name: 'Turn on the AI review' }).click()
+    await page.getByText(/too little to go on|Review my practice/).first().waitFor(); await shot(page, 'review-on')
+    await page.getByRole('button', { name: 'Turn off the AI review' }).click(); await page.getByRole('button', { name: 'Turn on the AI review' }).waitFor()
+    await page.getByRole('button', { name: 'Delete' }).click(); await page.getByRole('button', { name: 'Delete this review?' }).click()
+    await page.getByText('The strum comes early.').waitFor({ state: 'detached' })
+    const ben = await open(users[1]); await go(ben, 'progress'); await ben.getByRole('heading', { name: 'Journal' }).waitFor()
+    assert.equal(await ben.getByText(/AI|Practice review/).count(), 0); await ben.context().close()
   })
   await step('a session can also run by itself', async () => {
     await go(page, 'today'); await page.getByRole('button', { name: /Start timed session/ }).click()
