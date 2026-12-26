@@ -6,6 +6,7 @@ import { LogDialog } from './forms'
 import { LessonCard } from './lessons'
 import { drillOfTheDay, drills } from './metronome'
 import { loadSession } from './session'
+import { SkipNotice, SkippedOften, useSuspend } from './suspend'
 import { go, logInput, newId, useStore, useToday } from './store'
 import { Dialog, Dot, PageHead, Panel, plural, ratingLabel, relativeDay, showDate } from './ui'
 
@@ -41,6 +42,17 @@ export function Today() {
     if (log) await saveLog(log.id, { ...logInput(log), rating, affectsSchedule: true })
   }
 
+  const { countSkip, uncountSkip } = useSuspend(), [skipped, setSkipped] = useState<{ id: string; counted: boolean; added: boolean } | null>(null), skippedOne = data.exercises.find(e => e.id === skipped?.id)
+  const skip = (e: Exercise) => {
+    setSkipped({ id: e.id, counted: countSkip(e), added: !!plan?.added.includes(e.id) })
+    void planDay(today, { skipped: [...(plan?.skipped ?? []), e.id], added: (plan?.added ?? []).filter(x => x !== e.id) })
+  }
+  const unskip = () => {
+    if (!skipped || !skippedOne) return
+    if (skipped.counted) uncountSkip(skippedOne)
+    void planDay(today, { skipped: (plan?.skipped ?? []).filter(x => x !== skipped.id), ...(skipped.added && { added: [...(plan?.added ?? []), skipped.id] }) })
+    setSkipped(null)
+  }
   const add = (id: string) => void planDay(today, { added: [...(plan?.added ?? []), id], skipped: (plan?.skipped ?? []).filter(x => x !== id) })
   const dialogs = creating && <AddDialog start={creating} onClose={() => setCreating(null)} />
 
@@ -75,6 +87,7 @@ export function Today() {
       <button className="subtle flush" onClick={() => void planDay(today, { order: interleave([...items].sort(() => Math.random() - 0.5)).map(e => e.id) })}>Shuffle</button> : undefined}>
       {similar.length > 0 && !rest && <p className="notice"><strong>{similar[0][0].name}</strong> and <strong>{similar[0][1].name}</strong> are both new and alike, so they can blur together. Leave about six hours between them, or skip one today.</p>}
       {!items.length && <p className="empty">{rest ? 'Enjoy the day off.' : 'Nothing is due. Rest, or add something below.'}</p>}
+      {skippedOne && <SkipNotice exercise={skippedOne} onUndo={unskip} />}
       <ul className="agenda">{items.map((e, i) => {
         const isDone = done.has(e.id), log = data.logs.find(l => l.date === today && l.exerciseId === e.id), next = data.logs.find(l => l.exerciseId === e.id && l.date < today && l.nextFocus)
         return <li key={e.id} className={dragging === e.id ? 'dragging' : ''} draggable onDragStart={ev => { setDragging(e.id); ev.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => setDragging(null)}
@@ -84,6 +97,7 @@ export function Today() {
             <a className="text-button" href={'#/exercises/' + e.id}>{e.name}</a>
             <p className="detail"><Dot category={category(e.category)} />{[category(e.category)?.name, e.subcategory, e.mode === 'spaced' ? phase(e.schedule.step) : e.mode === 'routine' ? 'Routine' : ''].filter(Boolean).join(' · ')}</p>
             {!isDone && (next ? <p className="objective"><strong>Next focus:</strong> {next.nextFocus}</p> : e.objective && <p className="objective">{e.objective}</p>)}
+            {!isDone && <SkippedOften exercise={e} />}
             {isDone && log && !log.rating && !log.startRating && e.mode === 'spaced' && <div className="rate-now"><span>Rate it to move its schedule:</span>{ratings.map(r => <button key={r} className="tag button" onClick={() => rate(e, r)}>{ratingLabel[r]}</button>)}</div>}
             {isDone && (log?.rating || log?.startRating) && <p className="objective">{ratingLabel[(log.rating ?? log.startRating)!]}{e.mode === 'spaced' && `. Next session ${relativeDay(nextPracticeDay(e.schedule.due, onRest), today)}.`}</p>}
           </div>
@@ -91,14 +105,14 @@ export function Today() {
           <div className="row-actions">
             <button className="icon" aria-label={`Move ${e.name} up`} disabled={!i} onClick={() => place(e.id, i - 1)}><ArrowUp size={16} /></button>
             <button className="icon" aria-label={`Move ${e.name} down`} disabled={i === items.length - 1} onClick={() => place(e.id, i + 1)}><ArrowDown size={16} /></button>
-            {!isDone && <button className="icon" aria-label={`Skip ${e.name} today`} onClick={() => void planDay(today, { skipped: [...(plan?.skipped ?? []), e.id], added: (plan?.added ?? []).filter(x => x !== e.id) })}><X size={16} /></button>}
+            {!isDone && <button className="icon" aria-label={`Skip ${e.name} today`} onClick={() => skip(e)}><X size={16} /></button>}
             <button className="icon" aria-label={`Log details for ${e.name}`} onClick={() => setLogging(e)}><ChevronRight size={18} /></button>
           </div>
         </li>
       })}</ul>
       <div className="panel-foot">
         <button className="secondary small" onClick={() => setAdding(true)}><Plus size={15} /> Add to today</button>
-        {!!plan?.skipped.length && <button className="subtle flush" onClick={() => void planDay(today, { skipped: [] })}>Bring back {plan.skipped.length} skipped</button>}
+        {!!plan?.skipped.length && <button className="subtle flush" onClick={() => { for (const e of active) if (plan.skipped.includes(e.id)) uncountSkip(e); setSkipped(null); void planDay(today, { skipped: [] }) }}>Bring back {plan.skipped.length} skipped</button>}
         <button className="subtle flush" onClick={() => void planDay(today, { rest: !rest })}>{rest ? 'Practice today after all' : 'Make today a rest day'}</button>
       </div>
       {rest && waiting.length > 0 && <p className="hint pad">{plural(waiting.length, 'exercise')} will be waiting on {showDate(nextPracticeDay(plusDays(today, 1), onRest))}.</p>}

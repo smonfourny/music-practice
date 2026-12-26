@@ -162,6 +162,17 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
           if (e) void run(() => api('PUT', `/exercises/${id}`, { ...exerciseInput(e), ...all }))
         }, 500) })
       },
+      suspendExercise: (id: string, suspendedOn: string | null) => run(async () => {
+        const saved = await api<Exercise>('PUT', `/exercises/${id}/suspended`, { suspendedOn })
+        setData(d => mergeExercises(d, [saved]))
+        return saved
+      }),
+      /** Counting skips is a side matter, so a failure is not worth a message. */
+      setSkips: (id: string, skips: string[]) => {
+        const show = (d: Data): Data => ({ ...d, exercises: d.exercises.map(e => (e.id === id ? { ...e, skips } : e)) })
+        latest.current = show(latest.current); setData(show)
+        return run(() => api('PUT', `/exercises/${id}/skips`, { skips }), true)
+      },
       reschedule: (id: string, due: string, step?: number) => run(async () => {
         const saved = await api<Exercise>('POST', `/exercises/${id}/schedule`, { due, step })
         setData(d => mergeExercises(d, [saved]))
@@ -180,8 +191,9 @@ function useStoreValue(initial: Data, onSignedOut: () => void) {
       planDay: (date: string, change: Partial<DayPlan>) => {
         const before = day(date), plan = { ...before, ...change }
         const put = (p: DayPlan) => {
-          const next = { ...latest.current, days: [...latest.current.days.filter(x => x.date !== date), p] }
-          latest.current = next; setData(next)
+          // Only the days change here, so that this cannot undo something else that was saved a moment ago.
+          const show = (d: Data): Data => ({ ...d, days: [...d.days.filter(x => x.date !== date), p] })
+          latest.current = show(latest.current); setData(show)
         }
         put(plan)
         return run(async () => {
@@ -246,5 +258,5 @@ export function useRoute() {
 }
 export const go = (path: string) => { location.hash = '#/' + path }
 /** An exercise as the API wants it, for changing one field. */
-export const exerciseInput = ({ id: _, schedule: _s, ...e }: Exercise): ExerciseInput => e
+export const exerciseInput = ({ id: _, schedule: _s, suspendedOn: _o, skips: _k, ...e }: Exercise): ExerciseInput => e
 export const logInput = ({ id: _, createdAt: _c, ...l }: Log): LogInput => l

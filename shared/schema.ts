@@ -33,6 +33,8 @@ export const exerciseSchema = z.object({
   /** Used only when the exercise is created: the first day it is due. */
   startDue: dateSchema.optional(),
 })
+export const suspendSchema = z.object({ suspendedOn: dateSchema.nullable() })
+export const skipsSchema = z.object({ skips: z.array(dateSchema).max(400) })
 export const scheduleSchema = z.object({ due: dateSchema, step: z.number().int().min(0).max(12).optional() })
 export const logSchema = z.object({
   exerciseId: idSchema.optional(), pieceId: idSchema.optional(), category: idSchema.optional(), name, section: text(200).default(''),

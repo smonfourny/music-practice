@@ -3,7 +3,7 @@ import { defaultCategories, defaultSettings, plusDays, type Exercise, type Log, 
 
 export const sampleToday = '2026-12-20'
 const exercise = (id: string, name: string, category: string, step: number, due: number, more: Partial<Exercise> = {}): Exercise =>
-  ({ id, name, category, subcategory: '', objective: '', strategy: '', steps: '', scale: '', mode: 'spaced', chords: [], links: [], archived: false, schedule: { step, due: plusDays(sampleToday, due) }, ...more })
+  ({ id, name, category, subcategory: '', objective: '', strategy: '', steps: '', scale: '', mode: 'spaced', chords: [], links: [], archived: false, skips: [], schedule: { step, due: plusDays(sampleToday, due) }, ...more })
 let n = 0
 const log = (exerciseId: string, name: string, category: string, ago: number, startRating: Rating | undefined, rating: Rating | undefined, more: Partial<Log> = {}): Log =>
   ({ id: 'l' + ++n, exerciseId, name, category, section: '', date: plusDays(sampleToday, -ago), minutes: 5, startRating, rating, affectsSchedule: true, goal: '', obstacle: '', strategy: '', nextFocus: '', notes: '', createdAt: n, ...more })

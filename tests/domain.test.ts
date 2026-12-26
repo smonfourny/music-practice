@@ -1,9 +1,9 @@
 import { exerciseSchema } from '../shared/schema'
 import { describe, expect, it } from 'vitest'
-import { advance, agenda, buildSession, defaultSettings, drillDone, drillGoal, drillMark, drillNote, due, hardPart, inRotation, interleave, newDrill, nextPracticeDay, plusDays, quietDay, readyMade, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, wholeId, type Exercise, type Log, type Schedule } from '../shared/domain'
+import { advance, agenda, buildSession, defaultSettings, drillDone, drillGoal, drillMark, drillNote, due, hardPart, inRotation, skippedDays, interleave, newDrill, nextPracticeDay, plusDays, quietDay, readyMade, replay, resumeDates, serialMark, serialNext, similarNew, upcoming, wholeId, type Exercise, type Log, type Schedule } from '../shared/domain'
 
 const ex = (id: string, category: string, over: Partial<Exercise> = {}): Exercise => ({
-  id, name: id, category, subcategory: category + '-sub', objective: '', strategy: '', steps: '', scale: '', minutes: 5, mode: 'spaced', chords: [], links: [], archived: false,
+  id, name: id, category, subcategory: category + '-sub', objective: '', strategy: '', steps: '', scale: '', minutes: 5, mode: 'spaced', chords: [], links: [], archived: false, skips: [],
   schedule: { step: 0, due: '2026-01-01' }, ...over,
 })
 const log = (date: string, over: Partial<Log> = {}): Log => ({
@@ -93,8 +93,16 @@ describe('daily agenda', () => {
   })
 })
 
+describe('skipping', () => {
+  it('counts each day once, and only since the last practice', () => {
+    const logs = [{ exerciseId: 'a', date: '2026-01-04' }, { exerciseId: 'b', date: '2026-01-09' }] as Log[]
+    expect(skippedDays({ id: 'a', skips: ['2026-01-02', '2026-01-04', '2026-01-05', '2026-01-05', '2026-01-07'] }, logs)).toBe(2)
+    expect(skippedDays({ id: 'c', skips: ['2026-01-02'] }, logs)).toBe(1)
+  })
+})
 describe('suspended pieces', () => {
   const piece = (over = {}) => ({ id: 'p', name: 'P', artist: '', notes: '', links: [], archived: false, ...over })
+  it('takes a suspended exercise out of the plan', () => expect(inRotation([ex('x', 'scales', { suspendedOn: '2026-01-01' }), ex('y', 'scales')], []).map(e => e.id)).toEqual(['y']))
   it('takes the passages of a suspended piece out of the plan', () => {
     const list = [ex('passage', 'x', { pieceId: 'p' }), ex('other', 'y')]
     expect(inRotation(list, [piece()])).toHaveLength(2)

@@ -57,7 +57,7 @@ export function reviewStats({ logs, exercises, pieces, categories, settings }: I
   if (focus && !byCategory.has(focus.id)) add('t', { kind: 'time', focus: true, text: `${focus.name} (main focus): nothing logged in the last ${REVIEW_DAYS} days.` })
 
   const away = new Set(pieces.filter(p => p.suspendedOn || p.archived).map(p => p.id))
-  const active = exercises.filter(e => !e.archived && !(e.pieceId && away.has(e.pieceId)))
+  const active = exercises.filter(e => !e.archived && !e.suspendedOn && !(e.pieceId && away.has(e.pieceId)))
   const played = active.map(e => {
     const mine = past.filter(l => l.exerciseId === e.id), days = [...groupBy(mine, l => l.date)]
     // The first try of a day shows what lasted, so it outranks the end of the session, as in the schedule.

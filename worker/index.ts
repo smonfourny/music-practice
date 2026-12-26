@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { localDate, replay, type Exercise, type Rating, type Schedule } from '../shared/domain'
-import { categorySchema, chordRef, customChordSchema, dateSchema, daySchema, exerciseSchema, idSchema, lessonChangeSchema, lessonDaySchema, lessonSchema, logSchema, noteCallsSchema, scalePlaysSchema, pieceSchema, scheduleSchema, settingsSchema, weekSchema } from '../shared/schema'
+import { categorySchema, chordRef, customChordSchema, dateSchema, daySchema, exerciseSchema, idSchema, lessonChangeSchema, lessonDaySchema, lessonSchema, logSchema, noteCallsSchema, scalePlaysSchema, pieceSchema, scheduleSchema, settingsSchema, skipsSchema, suspendSchema, weekSchema } from '../shared/schema'
 import { review } from './review'
 import { opt, settingsOf, toCategory, toChord, toDay, toExercise, toLessons, toLog, toNoteCount, toScaleCount, toPiece, type Row } from './rows'
 import { auth, currentUser, requireUser, sameOrigin, type AppEnv } from './auth'
@@ -93,6 +93,19 @@ const data = new Hono<AppEnv>()
     ).bind(c.get('user').id, id, v.name, v.category, v.subcategory, v.objective, v.strategy, v.minutes ?? null, v.bpm ?? null, v.targetBpm ?? null, v.mode,
       v.pieceId ?? null, JSON.stringify(v.chords), JSON.stringify(v.links), +v.archived, v.steps ?? null, v.scale ?? null, start, start, v.steps ?? null, v.scale ?? null).first<Row>()
     return c.json(toExercise(row!))
+  })
+  .put('/exercises/:id/suspended', async c => {
+    const id = idSchema.parse(c.req.param('id')), { suspendedOn } = await body(c.req, suspendSchema)
+    // Coming back is a fresh start, so older skips no longer count.
+    const row = await c.env.DB.prepare("UPDATE exercises SET suspended_on = ?1, skips = iif(?1 IS NULL, '[]', skips) WHERE user_id = ?2 AND id = ?3 RETURNING *").bind(suspendedOn, c.get('user').id, id).first<Row>()
+    if (!row) throw new NotFound()
+    return c.json(toExercise(row))
+  })
+  .put('/exercises/:id/skips', async c => {
+    const id = idSchema.parse(c.req.param('id')), { skips } = await body(c.req, skipsSchema)
+    const row = await c.env.DB.prepare('UPDATE exercises SET skips = ? WHERE user_id = ? AND id = ? RETURNING *').bind(JSON.stringify(skips.slice(-20)), c.get('user').id, id).first<Row>()
+    if (!row) throw new NotFound()
+    return c.json(toExercise(row))
   })
   .post('/exercises/:id/schedule', async c => {
     const id = idSchema.parse(c.req.param('id')), v = await body(c.req, scheduleSchema)

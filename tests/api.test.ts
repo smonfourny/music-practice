@@ -201,6 +201,16 @@ describe('practice data', () => {
     await a('PUT', '/logs/l1', log({ date: '2026-01-01', bpm: 50 }))
     expect((await a('GET', '/data')).body.exercises[0].bpm).toBe(90)
   })
+  it('suspends and resumes an exercise, and counts its skips, whatever an older page saves', async () => {
+    await a('PUT', '/exercises/e1', exercise())
+    expect((await a('PUT', '/exercises/e1/skips', { skips: ['2026-01-03', '2026-01-04'] })).body.skips).toEqual(['2026-01-03', '2026-01-04'])
+    expect((await a('PUT', '/exercises/e1/suspended', { suspendedOn: '2026-01-05' })).body).toMatchObject({ suspendedOn: '2026-01-05', skips: ['2026-01-03', '2026-01-04'] })
+    expect((await a('PUT', '/exercises/e1', exercise({ name: 'Renamed' }))).body).toMatchObject({ name: 'Renamed', suspendedOn: '2026-01-05' })
+    const back = (await a('PUT', '/exercises/e1/suspended', { suspendedOn: null })).body
+    expect(back.skips).toEqual([]); expect(back).not.toHaveProperty('suspendedOn')
+    const other = await signIn()
+    expect([(await other.call('PUT', '/exercises/e1/suspended', { suspendedOn: '2026-01-05' })).status, (await other.call('PUT', '/exercises/e1/skips', { skips: [] })).status, (await a('PUT', '/exercises/e1/skips', { skips: ['soon'] })).status]).toEqual([404, 404, 400])
+  })
   it('suspends and resumes a piece', async () => {
     await a('PUT', '/pieces/p1', { name: 'Blue Bossa', suspendedOn: '2026-01-05' })
     expect((await a('GET', '/data')).body.pieces[0].suspendedOn).toBe('2026-01-05')

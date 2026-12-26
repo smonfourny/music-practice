@@ -233,6 +233,22 @@ try {
     await page.getByRole('heading', { name: 'How did it go?' }).waitFor(); assert.equal(await page.getByRole('group', { name: 'By the end' }).count(), 1); await until(before + 1)
     await go(page, 'today'); await page.getByRole('button', { name: 'Try skip2 is done' }).waitFor(); await page.getByRole('button', { name: 'Mark Try skip1 as practiced' }).waitFor()
     await go(page, 'session'); await page.getByRole('button', { name: 'Discard' }).click(); await page.getByRole('button', { name: /Throw/ }).click(); await until(before)
+    // Skipped on a third day, so the app offers to suspend it. Here it is suspended, taken back, and suspended again.
+    const read = id => page.evaluate(async id => (await (await fetch('/api/data')).json()).exercises.find(e => e.id === id), id)
+    assert.equal((await read('skip1')).skips.length, 1)
+    await page.evaluate(() => fetch('/api/exercises/skip1/skips', { method: 'PUT', body: JSON.stringify({ skips: ['2026-01-02', '2026-01-03'] }) })); await go(page, 'today'); await page.reload()
+    await page.getByRole('button', { name: 'Skip Try skip1 today' }).click(); await page.getByText(/skipped it on 3 days/).waitFor(); await page.getByRole('button', { name: 'Undo' }).click(); await page.getByRole('button', { name: 'Skip Try skip1 today' }).waitFor()
+    await page.evaluate(() => fetch('/api/exercises/skip1/skips', { method: 'PUT', body: JSON.stringify({ skips: ['2026-01-02', '2026-01-03', '2026-01-04'] }) })); await page.reload()
+    await page.getByText('Skipped on 3 days.').waitFor(); await shot(page, 'skipped-often'); await page.getByRole('button', { name: 'Skip Try skip1 today' }).click(); await page.getByRole('button', { name: 'Suspend it' }).click()
+    await page.getByText('Try skip1 is suspended.', { exact: true }).waitFor(); assert((await read('skip1')).suspendedOn)
+    await page.getByRole('button', { name: 'Undo' }).click(); await page.getByRole('button', { name: 'Skip Try skip1 today' }).waitFor(); assert(!(await read('skip1')).suspendedOn)
+    await go(page, 'exercises/skip1'); await page.getByRole('button', { name: 'Suspend', exact: true }).click(); await page.getByRole('button', { name: 'Resume', exact: true }).waitFor()
+    await go(page, 'today'); await page.locator('.agenda').waitFor(); assert.equal(await page.getByRole('button', { name: 'Skip Try skip1 today' }).count(), 0)
+    await go(page, 'exercises'); await page.getByRole('button', { name: 'Resume Try skip1' }).click(); await page.getByRole('button', { name: 'Resume Try skip1' }).waitFor({ state: 'detached' })
+    // In a session, one button does both.
+    await page.evaluate(user => { localStorage['practice-room-session'] = JSON.stringify({ user, started: Date.now(), blocks: ['skip1', 'skip2'].map(exerciseId => ({ kind: 'work', exerciseId, seconds: 150, part: 1, parts: 1 })), index: 0, spent: 5, since: null, hold: true, waiting: false, click: false, reviewing: false, practised: {}, first: {}, end: {}, logged: [], drilled: {}, marks: {}, parts: {}, spots: [], fresh: [] }) }, user)
+    await go(page, 'session'); await page.reload(); await page.getByRole('button', { name: 'Suspend this exercise' }).click(); await page.getByRole('heading', { name: 'Try skip2' }).waitFor(); await page.getByText('Try skip1 is suspended.', { exact: true }).waitFor(); await shot(page, 'session-suspended')
+    await page.getByRole('button', { name: /End session/ }).click(); await page.getByRole('button', { name: 'End now?' }).click(); await page.getByRole('button', { name: /Start timed session/ }).waitFor()
     await page.evaluate(async () => { for (const id of ['skip1', 'skip2']) await fetch('/api/exercises/' + id, { method: 'DELETE' }) }); await page.reload()
   })
   await step('a session can also run by itself', async () => {

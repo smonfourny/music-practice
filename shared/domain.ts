@@ -18,6 +18,10 @@ export type Exercise = {
   scale: string
   minutes?: number; bpm?: number; targetBpm?: number; mode: Mode; pieceId?: string
   chords: string[]; links: Link[]; archived: boolean; schedule: Schedule
+  /** Set while the exercise is suspended: it leaves the plan, and nothing about it counts as late. */
+  suspendedOn?: string
+  /** The days on which it was skipped. */
+  skips: string[]
 }
 export type Piece = { id: string; name: string; artist: string; notes: string; links: Link[]; archived: boolean
   /** Set while the piece is suspended: its passages leave the plan, and nothing about them counts as late. */
@@ -101,10 +105,18 @@ export const isRestDay = (date: string, settings: Settings, plan?: DayPlan) => p
 export const wholeId = (pieceId: string) => 'whole_' + pieceId
 export const isWhole = (e: Pick<Exercise, 'id'>) => e.id.startsWith('whole_')
 
-/** What can be planned: not archived, and not part of a piece that is suspended or archived. */
+/** From this many skipped days on, the app offers to suspend an exercise. */
+export const OFTEN = 3
+/** How many days an exercise was skipped since it was last practised. */
+export function skippedDays(e: Pick<Exercise, 'id' | 'skips'>, logs: Log[]) {
+  const last = logs.reduce((d, l) => (l.exerciseId === e.id && l.date > d ? l.date : d), '')
+  return new Set(e.skips.filter(d => d > last)).size
+}
+
+/** What can be planned: not archived or suspended, and not part of a piece that is suspended or archived. */
 export function inRotation(exercises: Exercise[], pieces: Piece[]) {
   const away = new Set(pieces.filter(p => p.suspendedOn || p.archived).map(p => p.id))
-  return exercises.filter(e => !e.archived && !(e.pieceId && away.has(e.pieceId)))
+  return exercises.filter(e => !e.archived && !e.suspendedOn && !(e.pieceId && away.has(e.pieceId)))
 }
 /**
  * New dates for the passages of a piece that is being resumed. What came due while it was away returns two passages a
@@ -422,7 +434,7 @@ export const readyMade = [
 ]
 /** The first practice day after today on which nothing else is started, so that new material arrives one at a time. */
 export function quietDay(exercises: Exercise[], today: string, rest: (d: string) => boolean): string {
-  const taken = new Set(exercises.filter(e => !e.archived && e.mode === 'spaced' && e.schedule.step === 0 && !e.schedule.lastPractice).map(e => e.schedule.due))
+  const taken = new Set(exercises.filter(e => !e.archived && !e.suspendedOn && e.mode === 'spaced' && e.schedule.step === 0 && !e.schedule.lastPractice).map(e => e.schedule.due))
   let day = nextPracticeDay(plusDays(today, 1), rest)
   for (let i = 0; i < 60 && taken.has(day); i++) day = nextPracticeDay(plusDays(day, 1), rest)
   return day

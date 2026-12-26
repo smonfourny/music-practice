@@ -15,6 +15,7 @@ export const toExercise = (r: Row): Exercise => ({
   id: String(r.id), name: String(r.name), category: String(r.category), subcategory: String(r.subcategory), objective: String(r.objective), strategy: String(r.strategy), steps: String(r.steps), scale: String(r.scale),
   minutes: opt(r.minutes), bpm: opt(r.bpm), targetBpm: opt(r.target_bpm), mode: r.mode as Exercise['mode'], pieceId: opt(r.piece_id),
   chords: json(r.chords), links: json(r.links), archived: !!r.archived, schedule: { step: Number(r.step), due: String(r.due), lastPractice: opt(r.last_practice) },
+  suspendedOn: opt(r.suspended_on), skips: json(r.skips),
 })
 export const toLog = (r: Row): Log => ({
   id: String(r.id), exerciseId: opt(r.exercise_id), pieceId: opt(r.piece_id), category: opt(r.category), name: String(r.name), section: String(r.section), date: String(r.date),

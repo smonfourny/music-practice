@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Archive, ArchiveRestore, ExternalLink, Pause, Pencil, Play, Plus } from 'lucide-react'
-import { isRestDay, isWhole, nextPracticeDay, phase, resumeDates, type Exercise, type Link, type Log, type Piece } from '../shared/domain'
+import { isRestDay, isWhole, nextPracticeDay, phase, type Exercise, type Link, type Log, type Piece } from '../shared/domain'
 import { metronome } from './metronome'
 import { NotesMap, Runner, Steps } from './metronome-view'
 import { TempoChart } from './charts'
@@ -9,6 +9,7 @@ import { AddDialog } from './add'
 import { ExerciseScale } from './scales'
 import { ExerciseDialog, LogDialog, PieceDialog } from './forms'
 import { exerciseInput, useStore, useToday } from './store'
+import { useSuspend } from './suspend'
 import { Dot, LogRow, minutesText, PageHead, Panel, ratingLabel, relativeDay, showDate, text, useSubmit } from './ui'
 
 const Links = ({ links }: { links: Link[] }) => links.length ? <p className="links">{links.map((l, i) => <a key={i} href={l.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> {l.label || new URL(l.url).hostname}</a>)}</p> : null
@@ -16,13 +17,13 @@ const Links = ({ links }: { links: Link[] }) => links.length ? <p className="lin
 export function useDueText() {
   const { data } = useStore(), today = useToday()
   const rest = (d: string) => isRestDay(d, data.settings, data.days.find(p => p.date === d))
-  return (e: Exercise) => e.archived ? 'Archived' : data.pieces.some(p => p.id === e.pieceId && p.suspendedOn) ? 'Suspended' : e.mode === 'routine' ? 'Every practice day' : e.mode === 'flexible' ? 'When you choose' : e.schedule.due <= today ? 'Ready now' : `Back ${relativeDay(nextPracticeDay(e.schedule.due, rest), today)}`
+  return (e: Exercise) => e.archived ? 'Archived' : e.suspendedOn || data.pieces.some(p => p.id === e.pieceId && p.suspendedOn) ? 'Suspended' : e.mode === 'routine' ? 'Every practice day' : e.mode === 'flexible' ? 'When you choose' : e.schedule.due <= today ? 'Ready now' : `Back ${relativeDay(nextPracticeDay(e.schedule.due, rest), today)}`
 }
 
 export function ExercisesPage() {
   const { data } = useStore(), dueText = useDueText()
   const [query, setQuery] = useState(''), [cat, setCat] = useState(''), [archived, setArchived] = useState(false), [adding, setAdding] = useState<string | true | null>(null), [logging, setLogging] = useState<Exercise | null>(null), [browsing, setBrowsing] = useState(false)
-  const q = query.trim().toLowerCase()
+  const { resume } = useSuspend(), q = query.trim().toLowerCase()
   const shown = data.exercises.filter(e => e.archived === archived && (!cat || e.category === cat) && [e.name, e.subcategory, e.objective].some(t => t.toLowerCase().includes(q)))
   const count = data.exercises.filter(e => e.archived).length
   return <><PageHead title="Exercises" sub="Each exercise has its own schedule."><button className="secondary" onClick={() => setBrowsing(true)}>Ready-made exercises</button><button className="primary" onClick={() => setAdding(true)}><Plus size={17} /> Add exercise</button></PageHead>
@@ -30,11 +31,11 @@ export function ExercisesPage() {
       <select aria-label="Category" value={cat} onChange={e => setCat(e.target.value)}><option value="">All categories</option>{data.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       {(count > 0 || archived) && <label className="checkbox-line"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} /> Archived ({count})</label>}</div>
     {data.categories.filter(c => (cat ? c.id === cat : !c.archived || shown.some(e => e.category === c.id))).map(c => {
-      const list = shown.filter(e => e.category === c.id)
+      const list = shown.filter(e => e.category === c.id).sort((a, b) => +!!a.suspendedOn - +!!b.suspendedOn)
       if (!list.length && (q || archived)) return null
       return <Panel key={c.id} title={<><Dot category={c} /> {c.name}</>} side={!archived && <button className="icon" aria-label={`Add an exercise to ${c.name}`} onClick={() => setAdding(c.id)}><Plus size={18} /></button>}>
         {list.map(e => <div className="simple-row" key={e.id}><div className="grow"><a className="text-button" href={'#/exercises/' + e.id}>{e.name}</a><p>{[e.subcategory, e.mode === 'spaced' && phase(e.schedule.step), e.minutes && `${e.minutes} min`, !isWhole(e) && e.pieceId && data.pieces.find(p => p.id === e.pieceId)?.name].filter(Boolean).join(' · ')}</p></div>
-          <span className="tag">{dueText(e)}</span>{!archived && <button className="secondary small hide-small" onClick={() => setLogging(e)}>Log</button>}</div>)}
+          <span className="tag">{dueText(e)}</span>{!archived && (e.suspendedOn ? <button className="secondary small" aria-label={`Resume ${e.name}`} onClick={() => void resume(e)}><Play size={14} /> Resume</button> : <button className="secondary small hide-small" onClick={() => setLogging(e)}>Log</button>)}</div>)}
         {!list.length && <p className="empty">Nothing here yet.</p>}</Panel>
     })}
     {!shown.length && (q || archived) && <Panel><p className="empty">No exercise matches.</p></Panel>}
@@ -44,7 +45,7 @@ export function ExercisesPage() {
 }
 
 export function ExercisePage({ id }: { id: string }) {
-  const { data, saveExercise, reschedule, say } = useStore(), today = useToday(), dueText = useDueText()
+  const { data, saveExercise, reschedule, say } = useStore(), today = useToday(), dueText = useDueText(), { suspend, resume, isSuspended } = useSuspend()
   const [editing, setEditing] = useState(false), [log, setLog] = useState<Log | 'new' | null>(null)
   const e = data.exercises.find(x => x.id === id), category = data.categories.find(c => c.id === e?.category)
   useEffect(() => () => { if (metronome.state.run) metronome.stop() }, [])
@@ -57,6 +58,7 @@ export function ExercisePage({ id }: { id: string }) {
   return <><a className="back" href="#/exercises">← Exercises</a>
     <PageHead title={e.name} sub={[category?.name, e.subcategory, !isWhole(e) && piece?.name].filter(Boolean).join(' · ')}>
       <button className="primary" onClick={() => setLog('new')}><Plus size={17} /> Log practice</button>{!isWhole(e) && !e.archived && <a className="secondary" href={'#/spot/' + e.id}>Drill it</a>}<button className="secondary" onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>
+      {!e.archived && (isSuspended(e) ? <button className="secondary" onClick={() => void resume(e)}><Play size={15} /> Resume</button> : <button className="secondary" onClick={() => void suspend(e)}><Pause size={15} /> Suspend</button>)}
       <button className="secondary" onClick={async () => { if (await saveExercise(e.id, { ...exerciseInput(e), archived: !e.archived })) say(e.archived ? 'Restored' : 'Archived. Its history is kept.') }}>{e.archived ? <><ArchiveRestore size={15} /> Restore</> : <><Archive size={15} /> Archive</>}</button></PageHead>
     {e.scale && practice}
     <div className="metrics"><div className="metric"><span className="metric-label">Next session</span><strong className="words">{dueText(e)}</strong><span className="muted">{e.mode === 'spaced' ? phase(e.schedule.step) : ''}</span></div>
@@ -76,17 +78,10 @@ export function ExercisePage({ id }: { id: string }) {
 }
 
 export function RepertoirePage() {
-  const { data, save, reschedule, say } = useStore(), dueText = useDueText(), today = useToday()
+  const { data } = useStore(), dueText = useDueText()
   const [piece, setPiece] = useState<Piece | 'new' | null>(null), [passage, setPassage] = useState<string | null>(null), [logging, setLogging] = useState<string | null>(null), [archived, setArchived] = useState(false)
   const count = data.pieces.filter(p => p.archived).length
-  const suspend = async (p: Piece) => { if (await save('pieces', p.id, { ...p, suspendedOn: today })) say(`${p.name} is suspended. Its history is kept.`) }
-  const resume = async (p: Piece) => {
-    const rest = (d: string) => isRestDay(d, data.settings, data.days.find(x => x.date === d))
-    if (!(await save('pieces', p.id, { ...p, suspendedOn: undefined }))) return
-    const back = resumeDates(data.exercises.filter(e => e.pieceId === p.id), today, rest)
-    for (const x of back) await reschedule(x.id, x.due)
-    say(back.length > 2 ? `Welcome back to ${p.name}. Its passages return two a day.` : `Welcome back to ${p.name}.`)
-  }
+  const { suspendPiece: suspend, resumePiece: resume } = useSuspend()
   const visible = data.pieces.filter(p => p.archived === archived).sort((a, b) => +!!a.suspendedOn - +!!b.suspendedOn)
   return <><PageHead title="Repertoire" sub="Each piece is part of your plan. Give its hard passages a schedule of their own."><button className="primary" onClick={() => setPiece('new')}><Plus size={17} /> Add piece</button></PageHead>
     {(count > 0 || archived) && <div className="filters"><label className="checkbox-line"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} /> Archived ({count})</label></div>}
