@@ -500,3 +500,4 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var
 .scale-grid button { width: 100%; min-height: 40px; padding: 0; border: 1px solid #ccd6cb; border-radius: 8px; background: #fff; font-size: 13px; }
 .scale-grid .fresh { background: #306a57; border-color: #306a57; color: #fff; }
 .scale-grid .old { background: #cfe3d6; border-color: #9cc4ac; }
+.skipped { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0 0 12px; }

@@ -1,7 +1,7 @@
 // Guided and serial practice. The session lives in this browser until it ends. Each exercise is saved to the account as soon as
 // its last block is over, and the ratings at the end go into that same entry.
 import { useEffect, useRef, useState } from 'react'
-import { Check, Flag, Pause, Play, Plus, SkipForward, X } from 'lucide-react'
+import { Check, ChevronRight, Flag, Pause, Play, Plus, SkipForward, X } from 'lucide-react'
 import { agenda, buildSession, canVary, DEFAULT_MINUTES, drillDone, drillMark, drillNote, hardPart, inRotation, localDate, newDrill, plusDays, ratings, SERIAL_GOAL, serialMark, serialNext, variations, type Block, type Drill, type Exercise, type Rating } from '../shared/domain'
 import { ChordStrip, LearningChords } from './chords'
 import { applyDrill, metronome, useMetronome } from './metronome'
@@ -29,6 +29,8 @@ type Session = {
   practised: Record<string, number>; first: Record<string, Rating | null>; end: Record<string, Rating | null>; logged: string[]
   /** Exercises that had never been practised when this session saved them. Saving changes that, so it is kept here. */
   fresh: string[]
+  /** The exercise that was just skipped, and where to go back to. It lasts until the session moves on. */
+  skipped?: { name: string; back: Pick<Session, 'blocks' | 'index' | 'spent' | 'waiting'> }
   /** The hard-spot drill that is running now, and what earlier ones gave, by exercise. */
   drill?: Drill; drilled: Record<string, string[]>
   /** Hard spots marked while playing, then their names, by exercise. */
@@ -169,7 +171,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
     const b = state.blocks[index]
     if (!b) return finish({ ...state, index })
     const waiting = s.hold && b.kind === 'work' && !ready
-    update({ ...state, index, spent: 0, since: waiting ? null : Date.now(), waiting })
+    update({ ...state, index, spent: 0, since: waiting ? null : Date.now(), waiting, skipped: state.skipped === s.skipped ? undefined : state.skipped })
     if (!waiting) click(b)
   }
   /** `ready` skips the wait: the player asked for the next exercise, so it can start at once. */
@@ -183,7 +185,7 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
     update({ ...s, drill, since: s.since ?? Date.now() })
   }
   const flag = () => { if (work) update({ ...s, marks: { ...s.marks, [work.id]: (s.marks[work.id] ?? 0) + 1 } }) }
-  const begin = () => { update({ ...s, waiting: false, since: Date.now() }); click(block) }
+  const begin = () => { update({ ...s, waiting: false, since: Date.now(), skipped: undefined }); click(block) }
   const toggle = () => { if (s.since) { paused.current = metronome.state.run?.index ?? null; metronome.stop(); update({ ...s, spent, since: null }) } else { update({ ...s, since: Date.now() }); click(block, paused.current); paused.current = null } }
   const forward = () => (s.waiting ? begin() : endBlock(block.kind === 'break'))
   const rate = (r?: Rating) => { if (!work) return; const first = { ...s.first }; if (r) first[work.id] = r; else delete first[work.id]; update({ ...s, first }) }
@@ -214,9 +216,9 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
       return true
     },
   })
-  /** Leaves an exercise out of the rest of the session, together with the pauses that followed its blocks. */
-  const drop = (id: string) => {
-    const practised = s.waiting ? s.practised : tally(), rest: Block[] = []
+  /** Leaves an exercise out of the rest of the session, together with the pauses that followed its blocks. The turn that was cut short does not count, so nothing is checked off for it. */
+  const skip = (id: string) => {
+    const rest: Block[] = []
     for (const b of s.blocks.slice(s.index + 1)) {
       const last = rest.at(-1)
       if (b.kind === 'work') { if (b.exerciseId !== id) rest.push(b) }
@@ -224,25 +226,29 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
       else if (last && b.long) rest[rest.length - 1] = b
     }
     while (rest.at(-1)?.kind === 'break') rest.pop()
-    moveTo({ ...settled(), practised, blocks: [...s.blocks.slice(0, s.index + 1), ...rest] }, s.index + 1)
+    const { blocks, index, waiting } = s, skipped = { name: work?.name ?? 'the exercise', back: { blocks, index, waiting, spent } }
+    moveTo({ ...s, skipped, blocks: [...blocks.slice(0, index + 1), ...rest] }, index + 1)
   }
+  const unskip = () => { if (s.skipped) { quiet(); paused.current = null; update({ ...s, ...s.skipped.back, since: null, skipped: undefined }) } }
   const number = s.blocks.slice(0, s.index + 1).filter(b => b.kind === 'work').length, count = s.blocks.filter(b => b.kind === 'work').length
   const dot = <Dot category={data.categories.find(c => c.id === work?.category)} />
   // Named right after its last block: during the wait or the pause that follows.
   const before = s.waiting || block.kind === 'break' ? s.blocks.slice(0, s.index).findLast(b => b.kind === 'work') : undefined
   const justDone = before?.kind === 'work' && finished(s, before.exerciseId) ? exercise(before.exerciseId) : undefined
-  const doneLine = justDone && <p className="just-done"><Check size={17} /> {justDone.name} is done</p>
+  const doneLine = justDone && !s.skipped && <p className="just-done"><Check size={17} /> {justDone.name} is done</p>
   return <div className="session">
     <div className="session-top"><span className="muted">{block.kind === 'break' ? 'Break' : `${number} of ${count}`}</span><ConfirmButton className="subtle flush" confirm={unsaved({ ...s, practised: s.waiting ? s.practised : tally() }).length ? 'Stop and rate what you played?' : 'End now?'} onConfirm={() => finish({ ...settled(), practised: s.waiting ? s.practised : tally() })}><X size={16} /> End session</ConfirmButton></div>
     <progress value={s.index + Math.min(1, spent / block.seconds)} max={s.blocks.length} aria-label="Session progress" />
+    {s.skipped && <p className="skipped" role="status"><span>Skipped {s.skipped.name}.</span> <button className="secondary small" onClick={unskip}>Undo</button></p>}
     {s.waiting && block.kind === 'work' ? <Panel><div className="session-main" aria-live="polite">
       {doneLine}<div className="eyebrow">{number === 1 ? 'First up' : 'Change sheets. Next up'}</div><h1 className="huge">{work?.name ?? 'Removed exercise'}</h1>
       <p className="detail center">{dot}{[work?.subcategory, work?.bpm && `${work.bpm} BPM`, clock(block.seconds), block.parts > 1 && `turn ${block.part} of ${block.parts}`].filter(Boolean).join(' · ')}</p>
       {work?.objective && <p>{work.objective}</p>}
       <button className="primary next-button" onClick={begin}><Play size={30} /> {number === 1 ? 'Begin' : 'Next'}</button>
+      <div className="actions center"><button className="secondary big" onClick={() => skip(block.exerciseId)}><SkipForward size={18} /> Skip</button></div>
       <p className="hint">The clock is stopped. Press Space, the right arrow or a page-turner pedal when you are ready.</p>
       {next && <p className="hint">After this: {next.name}</p>}
-    </div><div className="session-tools">{work?.steps && <Steps exercise={work} />}<ChordStrip refs={work?.chords ?? []} /><button className="subtle flush" onClick={() => drop(block.exerciseId)}>Leave this exercise out</button></div></Panel>
+    </div><div className="session-tools">{work?.steps && <Steps exercise={work} />}<ChordStrip refs={work?.chords ?? []} /></div></Panel>
     : s.drill && work ? <Panel><DrillView name={work.name} drill={s.drill} onChange={setDrill} onDone={endDrill} />
       <div className="session-tools"><p className="hint center">{remaining > 0 ? `${clock(remaining)} left for this exercise` : 'The time is up. Finish the drill, then the session goes on.'}</p>
         <div className="actions center"><button className="secondary" onClick={toggle}>{s.since ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}</button><button className="subtle flush" onClick={endDrill}>Stop the drill</button></div>
@@ -257,9 +263,10 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
         {work && block.kind === 'work' && <ExerciseScale key={'scale' + work.id} exercise={work} playing={!!s.since} />}
         <div className="countdown" role="timer" aria-label={`${Math.ceil(remaining / 60)} minutes left`}>{clock(Math.max(0, remaining))}</div>
         <p className={soon ? 'next-up soon' : 'next-up'} aria-live="polite">{next ? <>{soon ? 'Get ready' : 'Up next'}: <strong>{next.name}</strong>{next.bpm ? ` at ${next.bpm} BPM` : ''}{block.kind === 'break' && next.objective && <><br />{next.objective}</>}</> : 'Last one. Then you rate the session.'}</p>
-        <button className="primary next-button" onClick={forward}><SkipForward size={26} /> {run ? 'Next exercise' : 'Next'}</button>
+        <button className="primary next-button" onClick={forward}>{run ? 'Next exercise' : 'Next'} <ChevronRight size={26} /></button>
         <div className="actions center"><button className="secondary big" onClick={toggle}>{s.since ? <><Pause size={18} /> Pause</> : <><Play size={18} /> Resume</>}</button>
-          {work && <button className="secondary big" onClick={flag}><Flag size={18} /> Mark hard spot{s.marks[work.id] ? ` (${s.marks[work.id]})` : ''}</button>}</div>
+          {block.kind === 'work' && <button className="secondary big" onClick={() => skip(block.exerciseId)}><SkipForward size={18} /> Skip</button>}
+          {work && <button className="secondary big" aria-label={`Mark hard spot${s.marks[work.id] ? ` (${s.marks[work.id]})` : ''}`} onClick={flag}><Flag size={18} /> Hard spot{s.marks[work.id] ? ` (${s.marks[work.id]})` : ''}</button>}</div>
         <p className="hint hide-small">{run ? 'While the metronome runs the exercise, the right arrow or pedal goes to the next stage and the left one goes back. R repeats, S stays, Space pauses.' : <>Space pauses. The right arrow or a page-turner pedal goes on; the left one pauses. H marks a hard spot, to name at the end.</>}</p>
       </div>
       {work && block.kind === 'work' && <div className="session-tools">
@@ -271,7 +278,6 @@ function Running({ session: s, update }: { session: Session; update: (s: Session
         <div className="drill"><div><strong>Drill a hard spot</strong><p>Count the tries until it is right, then lock it in with correct ones in a row.</p></div><button className="secondary small" onClick={() => { if (run) metronome.stop(); setDrill(newDrill) }}>Start drill</button></div>
         <Microbreaks key={s.index} />
         <MiniMetronome exercise={work} />
-        <button className="subtle flush" onClick={() => drop(work.id)}>Leave this exercise out</button>
       </div>}
     </Panel>}
     <Progress session={s} />

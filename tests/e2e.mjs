@@ -214,6 +214,27 @@ try {
     await page.evaluate(async () => { for (const id of ['one', 'two']) { const { schedule, id: _, ...e } = (await (await fetch('/api/data')).json()).exercises.find(e => e.id === id); await fetch('/api/exercises/' + id, { method: 'PUT', body: JSON.stringify({ ...e, archived: true }) }) } })
     await page.reload()
   })
+  await step('an exercise can be skipped without being checked off, and a skip can be undone', async () => {
+    const before = await logCount(), user = await page.evaluate(async () => (await (await fetch('/api/data')).json()).user.email)
+    await page.evaluate(async user => {
+      const ids = ['skip1', 'skip2']
+      for (const id of ids) await fetch('/api/exercises/' + id, { method: 'PUT', body: JSON.stringify({ name: 'Try ' + id, category: 'rhythm', mode: 'spaced', minutes: 5, startDue: '2026-01-01' }) })
+      const block = (exerciseId, part) => ({ kind: 'work', exerciseId, seconds: 150, part, parts: 2 })
+      localStorage['practice-room-session'] = JSON.stringify({ user, started: Date.now(), blocks: [block(ids[0], 1), block(ids[1], 1), block(ids[0], 2), block(ids[1], 2)], index: 0, spent: 100, since: null, hold: true, waiting: false, click: false, reviewing: false, practised: {}, first: {}, end: {}, logged: [], drilled: {}, marks: {}, parts: {}, spots: [], fresh: [] })
+    }, user)
+    await go(page, 'session'); await page.reload(); await page.getByRole('heading', { name: 'Try skip1' }).waitFor()
+    await page.getByRole('button', { name: 'Skip', exact: true }).click(); await page.getByRole('heading', { name: 'Try skip2' }).waitFor(); await page.getByText('Skipped Try skip1.').waitFor(); await shot(page, 'session-skipped')
+    await page.getByRole('button', { name: 'Undo' }).click(); await page.getByRole('heading', { name: 'Try skip1' }).waitFor(); assert.match(await page.getByRole('timer').innerText(), /^0:50/)
+    await page.getByRole('button', { name: 'Skip', exact: true }).click(); await page.getByRole('button', { name: 'Next', exact: true }).click(); await page.getByRole('timer').waitFor()
+    // Its second turn is gone too, so the other exercise comes twice. Skipping that one while waiting keeps the turn that was played.
+    assert.equal(await page.getByText('Skipped Try skip1.').count(), 0)
+    await stored({ left: 1, since: null }); await page.reload(); await page.getByRole('button', { name: 'Resume' }).click(); await page.getByText('Change sheets. Next up').waitFor()
+    await page.getByRole('heading', { name: 'Try skip2' }).waitFor(); await page.getByRole('button', { name: 'Skip', exact: true }).click()
+    await page.getByRole('heading', { name: 'How did it go?' }).waitFor(); assert.equal(await page.getByRole('group', { name: 'By the end' }).count(), 1); await until(before + 1)
+    await go(page, 'today'); await page.getByRole('button', { name: 'Try skip2 is done' }).waitFor(); await page.getByRole('button', { name: 'Mark Try skip1 as practiced' }).waitFor()
+    await go(page, 'session'); await page.getByRole('button', { name: 'Discard' }).click(); await page.getByRole('button', { name: /Throw/ }).click(); await until(before)
+    await page.evaluate(async () => { for (const id of ['skip1', 'skip2']) await fetch('/api/exercises/' + id, { method: 'DELETE' }) }); await page.reload()
+  })
   await step('a session can also run by itself', async () => {
     const before = await logCount()
     await go(page, 'today'); await page.getByRole('button', { name: /Start timed session/ }).click()
@@ -514,7 +535,7 @@ try {
     await phone.getByRole('button', { name: 'Begin' }).click(); await phone.getByRole('button', { name: /^Stop the metronome, / }).waitFor()
     for (const size of [phone.viewportSize(), { width: 320, height: 568 }, { width: 844, height: 390 }]) {
       await phone.setViewportSize(size); await phone.evaluate(() => scrollTo(0, 0))
-      for (const x of [phone.getByRole('timer'), ...[/^Next/, 'Pause', /^Mark hard spot/, /^Stop the metronome, /, 'Log practice'].map(name => phone.getByRole('button', { name }).last())]) {
+      for (const x of [phone.getByRole('timer'), ...[/^Next/, 'Pause', 'Skip', /^Mark hard spot/, /^Stop the metronome, /, 'Log practice'].map(name => phone.getByRole('button', { name }).last())]) {
         const box = await x.boundingBox()
         assert(box.y >= 0 && box.x >= 0 && box.y + box.height <= size.height && box.x + box.width <= size.width, `${x} is off a ${size.width} by ${size.height} screen: ${JSON.stringify(box)}`)
       }
